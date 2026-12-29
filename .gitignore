@@ -4,6 +4,7 @@
 # Built files
 out/
 *.apk
+!download/root-recorder.apk
 *.idsig
 *.zip
 *.tgz

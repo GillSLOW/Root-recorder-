@@ -2,7 +2,7 @@
 
 An Android app for mapping perennial and permaculture plantings on an overhead photo of your property. Version 1.5.
 
-**[Download the app](https://github.com/GillSLOW/Root-recorder-/releases/latest/download/root-recorder.apk)** (Android 8 or newer)
+**[Download the app](https://github.com/GillSLOW/Root-recorder-/raw/main/download/root-recorder.apk)** (Android 8 or newer)
 
 ## What it does
 
@@ -19,7 +19,7 @@ Your map is saved on your phone. The app sends locations to the services below t
 
 ## Building it
 
-On Ubuntu, install `aapt apksigner zipalign dalvik-exchange libandroid-23-java` and a JDK, then run `./build.sh`. It makes `root-recorder.apk`.
+On Ubuntu, install `aapt apksigner zipalign dalvik-exchange libandroid-23-java` and a JDK, then run `./build.sh`. It makes `root-recorder.apk`. The copy in `download` is the one people install.
 
 The first build creates `signing.keystore` if there isn't one. Android only installs an update over an older copy if both were signed with the same key, so keep that file backed up and private. It is left out of this repository on purpose.
 
