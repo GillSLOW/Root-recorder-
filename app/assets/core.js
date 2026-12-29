@@ -41,7 +41,7 @@ function clean(o){
       harvest:(Array.isArray(p.harvest)?p.harvest:[]).filter(h=>h&&validDay(h.date)&&num(h.amount,.01,100000)).map(h=>({date:h.date,amount:h.amount,unit:UNITS[h.unit]?h.unit:'each',text:str(h.text,1000)})),
       tasks:cleanTasks(p.tasks),
       notes:(Array.isArray(p.notes)?p.notes:[]).filter(n=>n&&validDay(n.date)).map(n=>({date:n.date,text:str(n.text,1000)}))}})})),
-    tasks:cleanTasks(o.tasks),
+    tasks:cleanTasks(o.tasks),waiting:cleanWaiting(o.waiting),
     notes:(Array.isArray(o.notes)?o.notes:[]).filter(n=>n&&validDay(n.date)&&str(n.text,4000).trim()).map(n=>({date:n.date,text:str(n.text,4000)})),
     things:(Array.isArray(o.things)?o.things:[]).filter(t=>t&&okPt([t.lat,t.lon])).map(t=>({id:uid(),kind:K.includes(t.kind)?t.kind:'other',lat:t.lat,lon:t.lon,name:str(t.name,80)||'Unnamed',width:num(t.width,.5,200)?t.width:4,built:validDay(t.built)?t.built:'',note:str(t.note,1000)})),
     barrels:(Array.isArray(o.barrels)?o.barrels:[]).filter(b=>b&&okPt([b.lat,b.lon])).map(b=>({id:uid(),lat:b.lat,lon:b.lon,gal:num(b.gal,1,20000)?b.gal:55,area:num(b.area,1,50000)?b.area:300,level:b.level&&validDay(b.level.date)&&num(b.level.gal,0,20000)?{date:b.level.date,gal:b.level.gal}:null})),
@@ -74,12 +74,14 @@ const shed=(area,inches)=>area*inches*.5607;
 /* What is probably in a barrel, from the last time its level was set and the rain since */
 function barrel(b,R){const out={fill:b.gal/shed(b.area,1),now:null,month:null};if(!R.from)return out;out.month=shed(b.area,sum(R.days,addDays(R.to,-29),R.to).inches);
   if(b.level){let g=Math.min(b.gal,b.level.gal);for(let d=addDays(b.level.date,1);d<=R.to;d=addDays(d,1))if(typeof R.days[d]==='number')g=Math.min(b.gal,g+shed(b.area,R.days[d]/25.4));out.now=g}return out}
+/* Plants that are owned but not on the map yet */
+const cleanWaiting=a=>(Array.isArray(a)?a:[]).slice(0,1000).filter(p=>p&&str(p.name,80).trim()).map(p=>({id:uid(),name:str(p.name,80),layer:['canopy','shrub','vine','veg','herb','flower','cover'].includes(p.layer)?p.layer:'shrub',width:num(p.width,.5,150)?p.width:3,height:num(p.height,.5,300)?p.height:0,evergreen:p.evergreen===true,hardy:p.hardy===true,color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'',source:str(p.source,120),planted:validDay(p.planted)?p.planted:''}));
 /* A planting plan: plants laid out in feet around the middle of the plan, x to the right and y up the page */
 function cleanPlan(o){const xy=a=>Array.isArray(a)&&num(a[0],-1000,1000)&&num(a[1],-1000,1000);
   if(!o||o.app!=='plantmap-plan'||!Array.isArray(o.plants))throw new Error('Not a planting plan');
   const plants=o.plants.slice(0,1000).filter(p=>p&&xy(p.at)&&str(p.name,80).trim()).map(p=>({at:[p.at[0],p.at[1]],color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'#4b5563',name:str(p.name,80),layer:['canopy','shrub','vine','veg','herb','flower','cover'].includes(p.layer)?p.layer:'flower',width:num(p.width,.5,150)?p.width:1,height:num(p.height,.5,300)?p.height:0,hardy:p.hardy===true,source:str(p.source,120)}));
-  const ring=(Array.isArray(o.mound)?o.mound:[]).filter(xy).map(p=>[p[0],p[1]]);if(!plants.length)throw new Error('Empty plan');
-  return{name:str(o.name,80)||'Planting plan',planted:validDay(o.planted)?o.planted:'',length:num(o.length,1,1000)?o.length:20,note:str(o.note,4000),mound:ring.length>2?ring:null,plants}}
+  const ring=(Array.isArray(o.mound)?o.mound:[]).filter(xy).map(p=>[p[0],p[1]]);const waiting=cleanWaiting(o.waiting);if(!plants.length&&!waiting.length)throw new Error('Empty plan');
+  return{name:str(o.name,80)||'Planting plan',planted:validDay(o.planted)?o.planted:'',length:num(o.length,1,1000)?o.length:20,note:str(o.note,4000),mound:ring.length>2?ring:null,plants,waiting}}
 function cleanProps(o){
   if(o&&o.app==='plantmap-all'&&Array.isArray(o.props)&&o.props.length){const props=o.props.map(clean);props.forEach((p,i)=>p.name=p.name||'Property '+(i+1));return{app:'plantmap-all',v:2,now:Number.isInteger(o.now)&&o.now>=0&&o.now<props.length?o.now:0,props,split:false}}
   const m=clean(o),FAR=600,home=[m.home.lat,m.home.lon],mine={shapes:[],spots:[]},rest=[];
