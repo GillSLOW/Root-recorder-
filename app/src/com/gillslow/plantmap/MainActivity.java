@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(Math.min(s.getTextZoom(), 130));
-        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/2.7");
+        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/2.8");
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Native");
         web.setWebViewClient(new WebViewClient() {
@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
             c = (HttpURLConnection) new URL(address).openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(40000);
-            c.setRequestProperty("User-Agent", "RootRecorder/2.7");
+            c.setRequestProperty("User-Agent", "RootRecorder/2.8");
             if (c.getResponseCode() != 200) throw new IOException("status " + c.getResponseCode());
             InputStream in = c.getInputStream();
             try {
@@ -200,6 +200,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void googleMaps(final double lat, final double lon) {
             runOnUiThread(new Runnable() { public void run() {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/@?api=1&map_action=map&center=" + lat + "%2C" + lon + "&zoom=21&basemap=satellite"))); } catch (ActivityNotFoundException e) { js("onToast", "Google Maps could not be opened."); }
+            }});
+        }
+        @JavascriptInterface public void shareText(final String t) {
+            runOnUiThread(new Runnable() { public void run() {
+                try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Plant list").putExtra(Intent.EXTRA_TEXT, t), "Send plant list")); }
+                catch (Exception e) { js("onToast", "The send menu could not be opened. Use Copy instead."); }
             }});
         }
         @JavascriptInterface public void copyText(final String t) {

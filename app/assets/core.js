@@ -52,6 +52,13 @@ function clean(o){
 const dist=(a,b)=>Math.hypot((a[0]-b[0])*111320,(a[1]-b[1])*111320*Math.cos(a[0]*Math.PI/180));
 const DRY={on:false,limit:10,years:2};
 function dryRules(o){o=o&&typeof o==='object'?o:{};return{on:o.on===true,limit:[7,10,14,21].includes(o.limit)?o.limit:DRY.limit,years:[1,2,3,99].includes(o.years)?o.years:DRY.years,dry:o.dry!==false,frost:o.frost!==false}}
+/* The plant list as plain text: living plants and ones waiting for a place, counted by name under each type. No locations. */
+function listText(D,types,o){const all=D.spots.map(s=>s.plants[s.plants.length-1]).filter(p=>p.status==='alive').concat(D.waiting),out=['Plant list'];
+  for(const [k,label] of types){const m=new Map();for(const p of all)if(p.layer===k){const n=p.name.trim(),i=n.toLowerCase();m.has(i)?m.get(i).push(p):m.set(i,[p])}if(!m.size)continue;
+    out.push('',label.toUpperCase());for(const a of [...m.values()].sort((a,b)=>a[0].name.localeCompare(b[0].name))){let t='- '+a[0].name.trim()+(a.length>1?' ('+a.length+')':'');
+      if(o.dates){const d=[...new Set(a.map(p=>p.planted).filter(Boolean))].sort();if(d.length)t+=', planted '+(d.length<4?d.map(o.nice).join('; '):o.nice(d[0])+' to '+o.nice(d[d.length-1]))}
+      if(o.from){const f=[...new Set(a.map(p=>(p.source||'').trim()).filter(Boolean))];if(f.length)t+=', from '+f.join('; ')}out.push(t)}}
+  return out.join('\n')}
 /* One property to give away. keep says which of the private parts go along. */
 function toShare(D,name,keep){const p=JSON.parse(JSON.stringify(D));p.name=name;p.shared=true;p.hide=false;
   if(!keep.notes){p.notes=[];p.things.forEach(t=>t.note='')}if(!keep.tasks)p.tasks=[];
@@ -141,6 +148,6 @@ function grow(pts,ft){
   let o=push(q);if(!good(o)){const s=q.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),half=a=>{const h=[];for(const p of a){while(h.length>1&&cross(h[h.length-2],h[h.length-1],p)<=0)h.pop();h.push(p)}h.pop();return h};o=push(half(s).concat(half(s.reverse())))}
   return o&&o.map(p=>[la+p[1]/111320,lo+p[0]/k])}
 const reach=pts=>{let r=0;const q=flat(pts);q.forEach((a,i)=>{const b=q[(i+1)%q.length];r+=Math.hypot(a[0]-b[0],a[1]-b[1])});return r};
-const api={toShare,cleanPlan,UNITS,EVERY,FROST,qty,total,nextDue,frost,frostSeason,tender,shed,barrel,roofed,smooth,oval,span,dist,cleanAll,dryRules,season,young,dry,inside,grow,reach,square,level,iso,parse,addDays,diff,validDay,sum,sinceSoak,clean,uid,rainPlan};
+const api={listText,toShare,cleanPlan,UNITS,EVERY,FROST,qty,total,nextDue,frost,frostSeason,tender,shed,barrel,roofed,smooth,oval,span,dist,cleanAll,dryRules,season,young,dry,inside,grow,reach,square,level,iso,parse,addDays,diff,validDay,sum,sinceSoak,clean,uid,rainPlan};
 if(typeof module!=='undefined')module.exports=api;else root.Core=api;
 })(this);
