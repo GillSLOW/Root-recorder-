@@ -1,0 +1,14 @@
+# The signing key must never be public
+*.keystore
+*.jks
+# Built files
+out/
+*.apk
+*.idsig
+*.zip
+*.tgz
+vendor/
+test/*.png
+__pycache__/
+# Backups hold home addresses
+*.json

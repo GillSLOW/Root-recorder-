@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://mdgeodata.md.gov https://server.arcgisonline.com https://wayback.maptiles.arcgis.com; connect-src 'self' https://nominatim.openstreetmap.org https://archive-api.open-meteo.com https://api.open-meteo.com; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Plant Map</title>
+<link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="app.css">
+</head><body>
+<header>
+  <div class="seg" role="group" aria-label="Map view"><button id="vClean">Clean</button><button id="vPhoto">Photo</button></div>
+  <button id="bMenu" class="plain">Menu</button>
+</header>
+<div id="banner" hidden><span>This is a sample yard. Poke around.</span><button id="bMine">Use my property</button></div>
+<button id="dryB" hidden></button><main><div id="map"></div><div id="guide" hidden aria-hidden="true"></div><div id="split" hidden aria-hidden="true"></div><div id="cross" hidden aria-hidden="true"></div><button id="bProp" hidden></button><button id="bNorth" aria-label="Rotate the map"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M16 3l5 13H11z" fill="#c2410c"/><path d="M16 29l5-13H11z" fill="#8b978d"/></svg></button><button id="bWater" aria-label="Slope and water"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M16 4c5 7 8 11 8 15.500a8 8 0 0 1-16 0C8 15 11 11 16 4z" fill="#2f7fb8"/></svg></button><button id="bHome" aria-label="Go to my property"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M5 16L16 6l11 10M8.500 14v12h15V14" fill="none" stroke="#17251c" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="bSun" aria-label="Sun and shade"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="6.5" fill="#e0a100"/><path d="M16 2v5M16 25v5M2 16h5M25 16h5M6 6l3.6 3.6M22.4 22.4L26 26M26 6l-3.6 3.6M9.6 22.4L6 26" stroke="#e0a100" stroke-width="2.6" stroke-linecap="round"/></svg></button></main>
+<footer id="bar"><button id="bLayers" class="plain">Layers</button><button id="bAdd" class="go">Add plant</button><button id="bList" class="plain">Plant list</button></footer>
+<footer id="mode" hidden><p id="modeText"></p><div id="turn" hidden><button id="tL" aria-label="Turn left 1 degree">−1°</button><input id="tR" type="range" min="-180" max="180" step="1" aria-label="Rotate the map"><button id="tN" aria-label="Turn right 1 degree">+1°</button></div><div id="sunbox" hidden><p id="sHere" class="soft"></p><div class="sl"><label for="sM" id="sMl"></label><input id="sM" type="range" min="0" max="11" step="1"></div><div class="sl" id="sTr"><label for="sT" id="sTl"></label><input id="sT" type="range" min="0" max="1439" step="5"></div><div id="legend" hidden><i style="background:#f4c430"></i>6+ hours<i style="background:#6fae8f"></i>3 to 6<i style="background:#2d3a6b"></i>Under 3</div></div><div id="cmpbox" hidden><div class="two"><div><label for="cA">Left</label><select id="cA"></select></div><div><label for="cB">Right</label><select id="cB"></select></div></div><input id="cX" type="range" min="0" max="100" step="0.5" value="50" aria-label="Slide between the two photos"></div><div id="modeBtns"></div></footer>
+<div id="shade" hidden></div>
+<section id="sheet" hidden role="dialog" aria-modal="true" tabindex="-1"></section>
+<div id="toast" role="status" hidden></div>
+<script src="leaflet.js"></script><script src="leaflet-rotate.js"></script><script src="polygon-clipping.js"></script><script src="core.js"></script><script src="shade.js"></script><script src="geotiff.js"></script><script src="ground.js"></script><script src="photos.js"></script><script src="app.js"></script>
+</body></html>

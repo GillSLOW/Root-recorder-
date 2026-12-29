@@ -1,0 +1,551 @@
+'use strict';
+const $=i=>document.getElementById(i),C=Core,FT=.3048;
+const LAYERS={canopy:['Trees',15],shrub:['Shrubs',5],cover:['Ground cover',2]};
+const COLOR={canopy:'#2b6a3a',shrub:'#8a3b7a',cover:'#9a6a00'};
+const SHAPES={house:['House or shed',1],drive:['Driveway or path',1],bed:['Garden bed',1],green:['Greenhouse',1],pond:['Pond',1],pool:['Pool',1],fence:['Fence',0],line:['Property line',1],outer:['Shade tree border',1],
+  swale:['Swale',0],berm:['Berm or terrace edge',0],hugel:['Hugelkultur mound',1],rgarden:['Rain garden',1],zone:['Food forest or guild',1]};
+/* Traced things that get a name on the map, ones that start as an oval, and things placed as one spot: name, width in feet, colour */
+const PERMA=['swale','berm','hugel','rgarden','zone'],OVAL={pond:[20,12],hugel:[12,5],rgarden:[15,10]};
+const THINGS={spiral:['Herb spiral',6,'#7a6a55'],keyhole:['Keyhole bed',6,'#7b5b3a'],compost:['Compost',4,'#5a3f28'],coop:['Chicken coop',8,'#a3432f'],hive:['Beehive',2,'#c98a00'],tap:['Water tap',1,'#1f6f9f'],other:['Something else',4,'#4b5563']};
+const BORDER=['line','outer'];
+const CURVY=['pond','pool','bed','hugel','rgarden','zone'],ring=s=>s.round?C.smooth(s.pts):s.pts;
+const STYLE={swale:{color:'#2f7f9f',weight:6,opacity:.85,fill:false},berm:{color:'#8a6a45',weight:5,fill:false},hugel:{color:'#5a3f28',weight:3,fillColor:'#9b7a55',fillOpacity:.75},rgarden:{color:'#2f7f9f',weight:2,dashArray:'6 5',fillColor:'#a5cdb8',fillOpacity:.8},zone:{color:'#4e7d3a',weight:2,dashArray:'8 5',fillColor:'#a9cc8c',fillOpacity:.4},green:{color:'#4f8f86',weight:2,fillColor:'#d9f1ec',fillOpacity:.85},pond:{color:'#1f6f9f',weight:2,fillColor:'#6fb3cf',fillOpacity:.9},pool:{color:'#1f6f9f',weight:2,fillColor:'#7fd3ea',fillOpacity:.9},house:{color:'#3b4540',weight:2,fillColor:'#8b958f',fillOpacity:1},drive:{color:'#9da39b',weight:1,fillColor:'#bfc4bb',fillOpacity:1},bed:{color:'#7b5b3a',weight:2,fillColor:'#b99b78',fillOpacity:.6},fence:{color:'#5b4a38',weight:3,dashArray:'2 6',fill:false},line:{color:'#17251c',weight:2,dashArray:'12 6',fill:false},outer:{color:'#2b6a3a',weight:2,dashArray:'3 7',fill:false}};
+const today=()=>C.iso(new Date());
+const nice=s=>C.parse(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const N=window.Native;
+let ALL,D,mode=null,show={canopy:true,shrub:true,cover:true,outside:true},openSpot=null,rainMsg='',editing=null,redo=null,cmp=null;
+
+/* ---------- saving ---------- */
+function save(){planDry();const t=JSON.stringify(ALL);let ok=true;try{if(N)ok=N.save(t);else localStorage.setItem('plantmap',t)}catch(e){ok=false}if(!ok)toast('Could not save. Check that your phone has free space.')}
+function load(){const tries=N?[()=>N.load(),()=>N.loadBackup()]:[()=>localStorage.getItem('plantmap')];
+  for(const f of tries){try{const t=f();if(t)return C.cleanAll(JSON.parse(t))}catch(e){}}return null}
+
+/* The daily check runs without the app open, so it gets its own short list */
+let pd=0;function planDry(){if(!N||!N.dryPlan)return;clearTimeout(pd);pd=setTimeout(()=>{const t=today();N.dryPlan(JSON.stringify({on:ALL.dry.on,limit:ALL.dry.limit,places:ALL.props.filter(p=>!p.sample).map(p=>({name:p.name||'My property',lat:p.home.lat.toFixed(2),lon:p.home.lon.toFixed(2),plants:C.young(p,ALL.dry,t).map(x=>({name:x.name,since:x.since,until:x.until,roof:x.roof}))}))}),ALL.dry.on)},600)}
+
+/* ---------- map ---------- */
+const map=L.map('map',{zoomControl:false,attributionControl:true,maxZoom:24,minZoom:3,zoomSnap:.25,tapTolerance:20,rotate:true,touchRotate:true,rotateControl:false,shiftKeyRotate:false,touchPitch:false,center:[39.3,-76.6],zoom:16});
+map.touchRotate.disable();
+map.attributionControl.setPrefix('');
+L.control.scale({imperial:true,metric:false,position:'topleft'}).addTo(map);
+const MD=L.TileLayer.extend({getTileUrl(c){const w=40075016.685578/Math.pow(2,c.z),x=c.x*w-20037508.342789,y=20037508.342789-c.y*w;
+  return 'https://mdgeodata.md.gov/imagery/rest/services/'+this._url+'?bbox='+[x,y-w,x+w,y].map(n=>n.toFixed(3)).join(',')+'&bboxSR=3857&imageSR=3857&size=512,512&format=jpg&f=image'}});
+/* Photo layers are made when first needed */
+const LAY={},ESRI='Esri, Maxar, Earthstar Geographics';
+function photo(id){if(LAY[id])return LAY[id];const T={maxZoom:24,updateWhenIdle:false,updateInterval:350},M=Object.assign({minZoom:14,maxNativeZoom:22},T),n=+id.replace(/\D/g,'');
+  const l=id==='esri'?L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',Object.assign({maxNativeZoom:sharp(),attribution:'Photo: '+ESRI},T)):
+    id.startsWith('wb')?L.tileLayer('https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/'+n+'/{z}/{y}/{x}',Object.assign({maxNativeZoom:19,attribution:'Photo: '+ESRI},T)):
+    new MD(mdPath(id),Object.assign({attribution:id.startsWith('naip')?'Photo: USDA NAIP, MD iMAP':id==='md57'?'Photo: USDA, MDOT SHA, MD iMAP':'Photo: MD iMAP, DoIT'},M));
+  l.on('tileerror',()=>{if(!l.warned){l.warned=1;toast('Some of the photo did not load. Check your signal, or try another photo in Layers.')}});return LAY[id]=l}
+/* Esri has closer pictures in some places. Asking for one that is not there gives a gray square, so go by the record. */
+const sharp=()=>{const p=PI.get(D);return p&&p.i&&p.i.max||19};
+function sharpen(){const l=LAY.esri;if(l&&l.options.maxNativeZoom!==sharp()){l.options.maxNativeZoom=sharp();if(map.hasLayer(l)){l.remove();draw()}}}
+const mdPath=id=>id==='md3'?'ThreeInch/MD_ThreeInchImagery/ImageServer/exportImage':id==='md57'?'Historical/MD_USDA_57/ImageServer/exportImage':id==='doq'?'DOQs/PanchromaticDOQs/ImageServer/exportImage':id.startsWith('naip')?'NAIP/NAIPImagery'+id.slice(4)+'/ImageServer/exportImage':id.startsWith('six')?'SixInch/'+Photos.SIX[+id[3]][0]+'/MapServer/export':'SixInch/SixInchImagery/ImageServer/exportImage';
+/* The cover that hides everything past the border sits above the photo and drawings, below borders and plants. */
+map.createPane('cover',map.getPane('rotatePane')).style.zIndex=410;map.createPane('top',map.getPane('rotatePane')).style.zIndex=420;
+/* Each shadow is solid; the pane is see-through, so overlapping shadows do not get darker. */
+for(const [n,z] of [['shade',395],['thin',394],['heat',396]])map.createPane(n,map.getPane('rotatePane')).style.zIndex=z;
+const shadeR=L.svg({pane:'shade',padding:.5}),thinR=L.svg({pane:'thin',padding:.5}),gShade=L.layerGroup().addTo(map);
+const coverR=L.svg({pane:'cover',padding:1}),topR=L.svg({pane:'top',padding:.5}),gCover=L.layerGroup().addTo(map);
+const gShapes=L.layerGroup().addTo(map),gSpots=L.layerGroup().addTo(map),gDraft=L.layerGroup().addTo(map);
+/* Show a name only where it does not cover a pin or another name. Zooming in reveals the rest. */
+function near(){const m=$('map');m.classList.toggle('near',map.getZoom()>=19.5);const box=[...m.querySelectorAll('.dot')].map(d=>[d.getBoundingClientRect(),d.parentNode]);
+  m.querySelectorAll('.tag').forEach(t=>{t.style.visibility='';const a=t.getBoundingClientRect(),hit=box.some(([b,o])=>o!==t.parentNode&&a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom);if(hit)t.style.visibility='hidden';else box.push([a,t.parentNode])})}
+map.on('zoomend',()=>setTimeout(near,0));
+const cur=s=>s.plants[s.plants.length-1];
+/* Pins under a tree overlap, so open whichever visible one is closest to the finger. */
+function nearest(e,s){const o=e.originalEvent;if(!o||!o.clientX)return s.id;const at=map.mouseEventToContainerPoint(o);let best=s.id,bd=1e9;
+  for(const x of D.spots)if(shown(x)){const d=map.latLngToContainerPoint([x.lat,x.lon]).distanceTo(at);if(d<bd){bd=d;best=x.id}}return best}
+const rings=(...t)=>D.shapes.filter(s=>t.includes(s.type)).map(s=>s.pts),within=(s,r)=>r.some(p=>C.inside([s.lat,s.lon],p));
+const past=s=>{const r=rings('line');return r.length>0&&!within(s,r)};
+/* While you place or trace something, nothing is hidden. */
+const hiding=()=>D.hide&&!mode&&rings('line').length>0;
+const shown=s=>show[cur(s).layer]&&(show.outside||!past(s))&&(!hiding()||within(s,rings(...BORDER)));
+function cover(){gCover.clearLayers();if(!hiding())return;const [a,b]=[D.home.lat,D.home.lon],r=.3;let holes;
+  try{holes=polygonClipping.union(...rings(...BORDER).map(p=>[p])).map(p=>p[0])}catch(e){holes=rings('outer').length?rings('outer'):rings('line')}
+  L.polygon([[[a-r,b-r],[a-r,b+r],[a+r,b+r],[a+r,b-r]]].concat(holes),{renderer:coverR,stroke:false,fillColor:'#f1f3ec',fillOpacity:1,bubblingMouseEvents:true,interactive:true}).addTo(gCover)}
+function reveal(s){show[cur(s).layer]=true;if(past(s))show.outside=true;if(hiding()&&!within(s,rings(...BORDER))){D.hide=false;save();toast('This one is past your border, so the area outside is showing again.')}}
+function draw(){
+  const isPhoto=D.view==='photo'||!!cmp;
+  $('map').classList.toggle('photo',isPhoto);$('vPhoto').setAttribute('aria-pressed',isPhoto);$('vClean').setAttribute('aria-pressed',!isPhoto);
+  const want=cmp?cmp:isPhoto?[D.photo]:[];for(const k in LAY)if(!want.includes(k))LAY[k].remove();want.forEach((k,i)=>photo(k).addTo(map).setZIndex(i+1));
+  gShapes.clearLayers();gSpots.clearLayers();
+  cover();
+  for(const t of ['outer','line','zone','drive','bed','rgarden','hugel','pond','pool','berm','swale','green','fence','house'])for(const s of D.shapes)if(s.type===t&&s!==editing){
+    const st=Object.assign({interactive:true,smoothFactor:s.round?0:1},STYLE[t]);if(isPhoto){st.fillOpacity=0;if(PERMA.includes(t))st.color={swale:'#7fe0ff',rgarden:'#7fe0ff',zone:'#c9f29b'}[t]||'#ffcf9a';else st.color=t==='line'?'#ffd54a':t==='outer'?'#b7f0a8':t==='pond'||t==='pool'?'#7fe0ff':'#fff'}
+    if(PERMA.includes(t)){const c=SHAPES[t][1]?L.latLngBounds(ring(s)).getCenter():s.pts[s.pts.length>>1];if(!hiding()||within({lat:c.lat||c[0],lon:c.lng||c[1]},rings(...BORDER)))L.marker(c,{interactive:false,keyboard:false,icon:L.divIcon({className:'pin',iconSize:[44,14],html:'<span class="tag mid">'+SHAPES[t][0]+'</span>'})}).addTo(gShapes)}
+    if(BORDER.includes(t))st.renderer=topR;
+    (SHAPES[t][1]?L.polygon:L.polyline)(ring(s),st).on('click',()=>{if(!mode)shapeSheet(s)}).addTo(gShapes)}
+  for(const k of ['canopy','shrub','cover']){
+    for(const s of D.spots){const p=cur(s);if(p.layer!==k||!shown(s))continue;const gone=p.status!=='alive';
+      if(!gone)L.circle([s.lat,s.lon],{renderer:topR,dashArray:past(s)?'6 6':null,radius:p.width*FT/2,interactive:false,color:COLOR[k],weight:2,fillColor:COLOR[k],fillOpacity:k==='canopy'?.22:.34}).addTo(gSpots);
+      const m=L.marker([s.lat,s.lon],{title:p.name,alt:p.name,icon:L.divIcon({className:'pin',iconSize:[44,44],html:'<i class="dot '+k+(gone?' gone':'')+'"></i><span class="tag">'+esc(gone?p.name+' (gone)':p.name)+'</span>'})});
+      m.on('click',e=>{if(!mode)spotSheet(nearest(e,s))});m.addTo(gSpots)}}
+  for(const t of D.things){if(hiding()&&!within(t,rings(...BORDER)))continue;const c=isPhoto?'#fff':THINGS[t.kind][2],o={color:c,weight:2.5,interactive:false,renderer:topR,smoothFactor:0},P=Shade.plane(D.home),[x,y]=P.to(t.lat,t.lon),r=t.width*FT/2,at=(a,q)=>P.from(x+Math.sin(a)*q,y+Math.cos(a)*q);
+    /* the spiral and the keyhole's notch are drawn to size */
+    if(t.kind==='spiral')L.polyline(Array.from({length:91},(_,i)=>at(i*Math.PI/18,r*(1-i/100))),o).addTo(gShapes);
+    else if(t.kind==='keyhole')L.polygon(Array.from({length:35},(_,i)=>at(Math.PI+.28+i*(2*Math.PI-.56)/34,r)).concat([at(Math.PI-.5,r*.3),at(Math.PI+.5,r*.3)]),Object.assign({fillColor:'#b99b78',fillOpacity:isPhoto?0:.6},o)).addTo(gShapes);
+    else L.circle([t.lat,t.lon],Object.assign({radius:r,fillColor:c,fillOpacity:.25},o)).addTo(gShapes);
+    const m=L.marker([t.lat,t.lon],{zIndexOffset:-2000,title:t.name,alt:t.name,icon:L.divIcon({className:'pin',iconSize:[44,44],html:'<i class="dot thing" style="--c:'+THINGS[t.kind][2]+'"></i><span class="tag">'+esc(t.name)+'</span>'})});m.on('click',()=>{if(!mode)thingSheet(t)});m.addTo(gSpots)}
+  for(const b of D.barrels){if(hiding()&&!within(b,rings(...BORDER)))continue;const m=L.marker([b.lat,b.lon],{title:'Rain barrel',alt:'Rain barrel',icon:L.divIcon({className:'pin',iconSize:[44,44],html:'<i class="dot barrel"></i><span class="tag">Rain barrel</span>'})});m.on('click',()=>{if(!mode)barrelSheet(b)});m.addTo(gSpots)}
+  dryBanner();$('banner').hidden=!D.sample||!!mode;$('bProp').hidden=D.sample||!!mode;$('bProp').textContent=D.name+' ▾';near();if(redo)redo();
+}
+/* Show the property filling the screen. Uses the property line if there is one; otherwise whatever is near the house, so one stray pin cannot zoom it out. */
+function fit(){const home=[D.home.lat,D.home.lon];map.setView(home,19,{animate:false});map.setBearing(D.turn);
+  const line=rings('line').flat(),pts=line.length?line:D.shapes.flatMap(s=>s.pts).concat(D.spots.map(s=>[s.lat,s.lon])).filter(q=>map.distance(q,home)<450);
+  if(pts.length>1)map.fitBounds(pts,{padding:[28,28],maxZoom:20.5,animate:false});else map.setZoom(19.5,{animate:false});
+  const low=line.length?15:17.5;if(!(map.getZoom()>=low))map.setView(pts.length>1?L.latLngBounds(pts).getCenter():home,low,{animate:false})}
+/* The screen can still be settling while the app opens, so fit again on each size change until the first touch. */
+let settled=false;$('map').addEventListener('pointerdown',()=>settled=true,true);
+new ResizeObserver(()=>{if(settled||mode||!D)return;map.invalidateSize({pan:false});fit()}).observe($('map'));
+
+/* ---------- small screen pieces ---------- */
+let tt;function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,Math.max(4500,t.length*70))}
+$('toast').onclick=()=>$('toast').hidden=true;
+function sheet(html,wire){openSpot=null;$('toast').hidden=true;$('sheet').innerHTML=(html.startsWith('<form')?'<button class="x" data-a="close" aria-label="Close without saving">×</button>':'<button class="done" data-a="close">Done</button>')+html;$('sheet').hidden=$('shade').hidden=false;$('sheet').scrollTop=0;$('sheet').focus({preventScroll:true});on({close:shut});if(wire)on(wire)}
+function on(h){$('sheet').querySelectorAll('[data-a]').forEach(b=>{const f=h[b.dataset.a];if(f)b.onclick=()=>f(b)})}
+function shut(){$('sheet').hidden=$('shade').hidden=true;$('sheet').innerHTML='';openSpot=null}
+$('shade').onclick=()=>{if(!$('sheet').querySelector('form'))shut()};
+/* Everything that needs a location uses the same crosshair: slide the map under it. */
+/* The panel changes the map's height, so put the same ground back under the crosshair. */
+function resize(c){map.invalidateSize({pan:false});map.setView(c,map.getZoom(),{animate:false})}
+function setMode(text,btns,turn){settled=true;$('toast').hidden=true;const at=map.getCenter();shut();mode=true;$('turn').hidden=$('guide').hidden=!turn;$('bNorth').hidden=!turn;$('bSun').hidden=$('bHome').hidden=$('bWater').hidden=true;$('sunbox').hidden=true;map.touchRotate[turn?'enable':'disable']();$('cross').hidden=false;$('bar').hidden=$('bMenu').hidden=true;$('mode').hidden=false;modeText.textContent=text;draw();
+  modeBtns.innerHTML='';btns.forEach(([t,f,c])=>{const b=document.createElement('button');b.textContent=t;if(c)b.className=c;b.onclick=()=>f(b);modeBtns.append(b)});resize(at)}
+const modeText=$('modeText'),modeBtns=$('modeBtns');
+/* A longer message can make the panel taller, so keep the same ground under the crosshair */
+function tell(t){modeText.textContent=t;if($('map').clientHeight!==map.getSize().y)resize(map.getCenter())}
+function endMode(){const at=map.getCenter();mode=null;redo=null;$('turn').hidden=$('guide').hidden=true;$('bNorth').hidden=$('bSun').hidden=$('bHome').hidden=$('bWater').hidden=false;$('sunbox').hidden=true;gShade.clearLayers();map.touchRotate.disable();$('cross').hidden=true;$('bar').hidden=$('bMenu').hidden=false;$('mode').hidden=true;gDraft.clearLayers();draw();resize(at)}
+/* ---------- rotating ---------- */
+const bear=()=>map.getBearing();
+function turned(){const b=bear();$('bNorth').firstElementChild.style.transform='rotate('+b+'deg)';if(document.activeElement!==$('tR')||Math.abs(((+$('tR').value-b)%360+540)%360-180)>1)$('tR').value=Math.round(b>180?b-360:b);near()}
+map.on('rotate',turned);
+$('tR').oninput=()=>map.setBearing(+$('tR').value);$('tL').onclick=()=>map.setBearing(bear()-1);$('tN').onclick=()=>map.setBearing(bear()+1);
+const quarter=['Quarter turn',()=>map.setBearing(bear()+90)];
+function rotateMode(){if(mode){map.setBearing(0);return}
+  const was=D.turn,view=D.view,house=D.shapes.filter(s=>s.type==='house').sort((a,b)=>C.reach(b.pts)-C.reach(a.pts))[0];if(!house)D.view='photo';
+  const stop=()=>{D.view=view;endMode()};
+  setMode('Slide or twist with two fingers until things line up with the grid.',[['Cancel',()=>{map.setBearing(was);stop()}],quarter].concat(house?[['Line up house',()=>map.setBearing(C.level(house.pts,bear()))]]:[],[['North up',()=>map.setBearing(0)],['Done',()=>{D.turn=bear()%360;stop();save()},'go']]),true);turned()}
+const mid=()=>{const c=map.getCenter();return[c.lat,c.lng]};
+
+/* ---------- plants ---------- */
+function plantForm(title,p,done,opts={}){
+  p=p||{name:'',layer:'canopy',width:LAYERS.canopy[1],planted:today(),source:''};
+  sheet('<form novalidate><h1>'+esc(title)+'</h1><label for="fN">What is it?</label><input id="fN" maxlength="80" autocomplete="off" placeholder="Asian pear, Shinko" value="'+esc(p.name)+'">'+
+  '<div class="two"><div><label for="fL">Layer</label><select id="fL">'+Object.keys(LAYERS).map(k=>'<option value="'+k+'"'+(k===p.layer?' selected':'')+'>'+LAYERS[k][0]+'</option>').join('')+'</select></div>'+
+  '<div><label for="fW">Width in feet</label><input id="fW" type="number" inputmode="decimal" min="0.5" max="150" step="0.5" value="'+p.width+'"></div></div>'+
+  '<p class="small soft">Use today\'s width, or the full-grown width if you are planning ahead.</p>'+
+  '<label for="fH">Height in feet (optional)</label><input id="fH" type="number" inputmode="decimal" min="0.5" max="300" step="0.5" value="'+(p.height||'')+'"><p class="small soft">Used for shade. Leave blank and the app guesses from the width.</p>'+
+  '<details><summary>Measure a tall tree by its shadow</summary><p class="small" id="fZ"></p><div class="two"><input id="fQ" type="number" inputmode="decimal" min="1" aria-label="Shadow length in feet" placeholder="Shadow, ft"><button type="button" data-a="calc">Work it out</button></div></details>'+
+  '<label class="ck"><input id="fG" type="checkbox"'+(p.evergreen?' checked':'')+'>Evergreen, keeps its leaves in winter</label>'+
+  '<label for="fD">Date planted</label><input id="fD" type="date" max="'+today()+'" value="'+p.planted+'"><p class="small soft">Leave blank if it was there before you.</p>'+
+  '<label for="fS">Where it came from (optional)</label><input id="fS" maxlength="120" value="'+esc(p.source)+'"><p class="err" id="fE" role="alert"></p>'+
+  '<div class="acts"><button type="button" data-a="cancel">Cancel</button><button class="go">Save</button></div></form>',{cancel:opts.cancel||shut,calc:()=>{const s=Shade.sun(new Date(),D.home.lat,D.home.lon),l=parseFloat($('fQ').value);
+    if(s.el<10)return $('fZ').textContent='The sun is too low right now for this to work. Try again closer to midday.';if(!(l>0))return $('fZ').textContent='Enter the shadow length in feet first.';
+    $('fH').value=Math.min(300,Math.max(1,Math.round(l*Math.tan(s.el*Math.PI/180))));$('fZ').textContent='That makes it about '+$('fH').value+' ft tall.'}});
+  $('fZ').textContent='On level ground, measure from the trunk to the tip of the shadow, then enter it right away. The app knows how high the sun is at this moment.';
+  let touched=!!p.name;$('fW').oninput=()=>touched=true;$('fL').onchange=()=>{if(!touched)$('fW').value=LAYERS[$('fL').value][1]};
+  $('sheet').querySelector('form').onsubmit=e=>{e.preventDefault();const name=$('fN').value.trim(),width=parseFloat($('fW').value),planted=$('fD').value,tall=$('fH').value.trim()?parseFloat($('fH').value):0;let er='';
+    if(!name)er='Give the plant a name.';else if(!(width>=.5&&width<=150))er='Width should be between 0.5 and 150 feet.';
+    else if($('fH').validity.badInput||(tall!==0&&!(tall>=.5&&tall<=300)))er='Height should be between 0.5 and 300 feet, or blank.';
+    else if($('fD').validity.badInput||(planted&&!C.validDay(planted)))er='That date is not complete.';
+    else if(planted>today())er='The planting date is in the future.';
+    else if(opts.after&&(!planted||planted<opts.after))er='The new plant needs a date on or after '+nice(opts.after)+'.';
+    else if(planted&&opts.before&&planted>opts.before)er='This plant was marked gone on '+nice(opts.before)+', so it has to be planted before that.';
+    if(er){$('fE').textContent=er;return}
+    done({name,layer:$('fL').value,width,height:tall||0,evergreen:$('fG').checked,planted,source:$('fS').value.trim()})}}
+const fresh=v=>Object.assign({status:'alive',ended:'',watered:'',notes:[]},v);
+function addPlant(){setMode('Slide the map until the crosshair is on the spot.',[['Cancel',endMode]].concat(D.spots.length?[['Pick from list',pickPlant]]:[],[['Plant here',()=>{const at=mid();endMode();
+  const out=past({lat:at[0],lon:at[1]});plantForm(out?'Add a tree outside your line':'Add a plant',out?{name:'',layer:'canopy',width:40,planted:'',source:''}:null,v=>{const s={id:C.uid(),lat:at[0],lon:at[1],plants:[fresh(v)]};D.spots.push(s);lastDate=v.planted;reveal(s);save();draw();spotSheet(s.id);rain()})},'go']]))}
+/* ---------- planting more of the same ---------- */
+let lastDate=null;
+const byName=(a,f)=>{const m=new Map();for(const x of a){const k=f(x).trim().toLowerCase();m.has(k)?m.get(k).push(x):m.set(k,[x])}return[...m.values()]};
+/* The newest spot of each kind is the one that gets copied */
+function pickPlant(){endMode();const g=byName(D.spots,s=>cur(s).name).sort((a,b)=>cur(a[0]).name.localeCompare(cur(b[0]).name));
+  sheet('<h1>Pick a plant</h1>'+g.map(a=>{const s=a[a.length-1],p=cur(s),n=a.filter(x=>cur(x).status==='alive').length;return'<button class="row" data-a="pick" data-id="'+s.id+'"><i class="dot '+p.layer+'"></i><span><b>'+esc(p.name)+'</b><span class="small soft">'+p.width+' ft wide, '+(n?n+' on the map':'none living')+'</span></span></button>'}).join(''),
+  {pick:b=>moreOf(cur(D.spots.find(s=>s.id===b.dataset.id)))})}
+function moreOf(p,back){
+  sheet('<form novalidate><h1>Add '+esc(p.name)+'</h1><p class="soft">Copies the size and layer: '+LAYERS[p.layer][0].toLowerCase()+', '+p.width+' ft wide.</p><label for="mD">Date planted</label><input id="mD" type="date" max="'+today()+'" value="'+(lastDate===null?today():lastDate)+'"><p class="small soft">Leave blank if they were there before you.</p><p class="err" id="mE" role="alert"></p>'+
+  '<h2>One at a time</h2><p class="soft">Tap once for each plant.</p><div class="acts"><button class="go">Start placing</button></div>'+
+  '<h2>A whole row</h2><p class="soft">Mark the first and last plant, and the app spaces the rest evenly.</p><label for="mN">How many in the row</label><input id="mN" type="number" inputmode="numeric" min="2" max="200" step="1" value="10"><div class="acts"><button type="button" data-a="row" class="go">Place a row</button></div></form>',{close:back||shut,row:()=>go(true)});
+  const go=row=>{const d=$('mD').value,n=+$('mN').value,er=$('mD').validity.badInput||(d&&!C.validDay(d))?'That date is not complete.':d>today()?'The planting date is in the future.':row&&!(Number.isInteger(n)&&n>=2&&n<=200)?'A row can have 2 to 200 plants.':'';
+    if(er){$('mE').textContent=er;$('mE').scrollIntoView({block:'center'});return}lastDate=d;
+    placeMany({name:p.name,layer:p.layer,width:p.width,height:p.height||0,evergreen:!!p.evergreen,source:p.source||'',planted:d},row?n:0)};
+  $('sheet').querySelector('form').onsubmit=e=>{e.preventDefault();go(false)}}
+/* Every tap is saved at once. Undo takes back the last tap, or the last whole row. */
+function placeMany(v,row){const done=[];let from=null,n=row;
+  const count=()=>done.reduce((t,a)=>t+a.length,0),told=()=>count()?count()+' added. ':'';
+  const put=pts=>{const a=pts.map(q=>({id:C.uid(),lat:q[0],lon:q[1],plants:[fresh(Object.assign({},v))]}));D.spots.push(...a);done.push(a);show[v.layer]=true;if(a.some(past))show.outside=true;save()};
+  const line=()=>{const b=mid();return Array.from({length:n},(_,i)=>[from[0]+(b[0]-from[0])*i/(n-1),from[1]+(b[1]-from[1])*i/(n-1)])};
+  const gap=()=>map.distance(from,mid())*3.28084/(n-1);
+  const paint=()=>{gDraft.clearLayers();if(!from)return;L.polyline([from,mid()],{color:'#c2410c',weight:2,dashArray:'4 6',interactive:false}).addTo(gDraft);for(const q of line())L.circleMarker(q,{radius:6,color:'#fff',weight:2,fillColor:'#c2410c',fillOpacity:1,interactive:false}).addTo(gDraft);
+    const g=gap();tell('Slide to the last one. '+n+' plants, '+(g<10?g.toFixed(1):Math.round(g))+' ft apart.')};
+  const stop=()=>{map.off('move',paint);const a=done.flat();endMode();a.forEach(reveal);draw();rain();if(a.length&&$('toast').hidden)toast('Added '+a.length+' '+v.name+'.')};
+  const undo=()=>{const a=done.pop();if(a){D.spots=D.spots.filter(s=>!a.includes(s));save()}step()};
+  const step=()=>{const u=done.length?[['Undo',undo]]:[];
+    if(!row)return setMode(told()+(count()?'Slide to the next spot.':'Slide the map until the crosshair is on the first '+v.name+'.'),[...u,['Done',stop],['Plant here',()=>{const at=mid(),l=done.length&&done[done.length-1][0];if(l&&map.distance([l.lat,l.lon],at)<.05)return tell('You just planted one here. Slide the map first.');put([at]);step()},'go']]);
+    if(!from)return setMode(told()+'Slide the crosshair to the first '+v.name+' in the '+(count()?'next ':'')+'row.',[...u,['Done',stop],['Start here',()=>{from=mid();step()},'go']]);
+    const c=d=>()=>{n=Math.max(2,Math.min(200,n+d));paint()};
+    setMode('Slide to the last one.',[['Back',()=>{from=null;step()}],['One less',c(-1)],['One more',c(1)],['Plant the row',()=>{if(gap()<.1)return tell('Slide the map to the last plant first.');put(line());from=null;step()},'go']]);paint()};
+  redo=null;map.on('move',paint);step()}
+const inch=n=>(n<10?n.toFixed(1):Math.round(n))+' in';
+function rainBlock(p,s){
+  if(p.status==='alive'&&C.roofed(D,s))return'<p>This is <b>inside a greenhouse</b>, so rain does not reach it.'+(p.watered?' You last watered it '+nice(p.watered)+'.':' Tap Watered today to start tracking it.')+'</p>';
+  const R=D.rain,y=C.addDays(today(),-1);if(!R.from)return'<p class="soft">'+esc(rainMsg||'Getting rain records…')+'</p>';
+  const end=p.ended&&p.ended<R.to?p.ended:R.to,cell=(a,b,t)=>{const s=a>b?{inches:0,known:0,total:0}:C.sum(R.days,a,b);return'<div><b>'+(s.known||!s.total?inch(s.inches):'No data')+'</b><span>'+t+'</span></div>'};
+  let h='<div class="rain">';
+  if(p.planted)h+=cell(p.planted,end,p.status==='alive'?'since planting':'while it was here');
+  if(p.status==='alive'){const jan=y.slice(0,4)+'-01-01';if(p.planted<=jan)h+=cell(jan,R.to,'in '+y.slice(0,4));h+=cell(C.addDays(R.to,-29),R.to,'last 30 days')}
+  h+='</div>';
+  if(p.status==='alive'){const k=C.sinceSoak(R.days,R.to,.25);if(k){const n=C.diff(k.date,today());h+='<p>Last good rain (¼ inch or more): <b>'+(n<=1?'yesterday':n+' days ago')+'</b></p>'}if(p.watered)h+='<p>You last watered it '+nice(p.watered)+'.</p>'}
+  return h+'<p class="small soft">Estimated for your area through '+nice(R.to)+'. Snow counts as melted water.'+(rainMsg?' '+esc(rainMsg):'')+' Weather data by Open-Meteo.com.</p>'}
+function history(s){const ev=[];s.plants.forEach((p,i)=>{
+    const o=i*1e4;if(p.planted)ev.push([p.planted,o,'Planted '+p.name+(p.source?' from '+p.source:'')]);else ev.push(['',o,p.name+' was already here']);
+    p.notes.forEach((n,j)=>ev.push([n.date,o+1+j,n.text]));
+    if(p.status==='died')ev.push([p.ended,o+9999,p.name+' died']);if(p.status==='replaced')ev.push([p.ended,o+9999,p.name+' taken out'])});
+  ev.sort((a,b)=>a[0]<b[0]?1:a[0]>b[0]?-1:b[1]-a[1]);
+  return'<h2>History of this spot</h2><ul class="hist">'+ev.map(e=>'<li><time>'+(e[0]?nice(e[0]):'Before')+'</time><span>'+esc(e[2])+'</span></li>').join('')+'</ul>'}
+function spotSheet(id){const s=D.spots.find(x=>x.id===id);if(!s)return shut();const p=cur(s),alive=p.status==='alive';
+  sheet('<h1>'+esc(p.name)+'</h1><p class="soft">'+(alive?LAYERS[p.layer][0]+', '+p.width+' ft wide'+(p.planted?', planted '+nice(p.planted):''):(p.status==='died'?'Died ':'Taken out ')+nice(p.ended)+'. This spot is empty.')+(past(s)?' Outside your property line.':'')+'</p>'+(alive?sunLine(s):'')+(past(s)&&!p.planted?'':rainBlock(p,s))+
+  '<div class="acts">'+(alive?'<button data-a="note">Add note</button><button data-a="wet">Watered today</button><button data-a="died">It died</button><button data-a="repl">Replace it</button><button data-a="more">Add more of these</button>':'<button data-a="note">Add note</button><button data-a="repl" class="go">Plant something here</button>')+'</div>'+history(s)+
+  '<div class="acts"><button data-a="edit">Edit</button><button data-a="move">Move</button><button data-a="del" class="danger">Delete spot</button></div>',{
+    more:()=>moreOf(p,()=>spotSheet(id)),
+    wet:()=>{p.watered=today();save();draw();spotSheet(id);toast('Saved. Its dry count starts over today.')},
+    note:()=>dateForm('Add a note',true,p.planted,(d,t)=>{p.notes.push({date:d,text:t});save();spotSheet(id)},()=>spotSheet(id)),
+    died:()=>dateForm(p.name+' died',false,p.planted,(d,t)=>{p.status='died';p.ended=d;if(t)p.notes.push({date:d,text:t});save();draw();spotSheet(id)},()=>spotSheet(id)),
+    repl:()=>plantForm(alive?'Replace '+p.name:'Plant something here',null,v=>{if(alive){p.status='replaced';p.ended=v.planted}s.plants.push(fresh(v));show[v.layer]=true;save();draw();spotSheet(id);rain()},{after:(alive?p.planted:p.ended)||'1900-01-01',cancel:()=>spotSheet(id)}),
+    edit:()=>plantForm('Edit',p,v=>{Object.assign(p,v);show[v.layer]=true;save();draw();spotSheet(id);rain()},{before:p.ended,after:s.plants.length>1?s.plants[s.plants.length-2].ended:'',cancel:()=>spotSheet(id)}),
+    move:()=>{map.setView([s.lat,s.lon],Math.max(map.getZoom(),20),{animate:false});setMode('Slide the map to where '+p.name+' should be.',[['Cancel',endMode],['Put it here',()=>{[s.lat,s.lon]=mid();save();reveal(s);endMode();if(D.hide||!past(s))toast('Moved')},'go']])},
+    del:()=>sure('Delete this spot?','This erases '+p.name+' and the whole history of the spot. If the plant died, use "It died" instead so you keep the record.','Delete spot',()=>{D.spots=D.spots.filter(x=>x!==s);save();draw();shut()},()=>spotSheet(id))});
+  openSpot=id}
+function dateForm(title,need,min,done,back){
+  sheet('<form novalidate><h1>'+esc(title)+'</h1><label for="gD">Date</label><input id="gD" type="date" value="'+today()+'" max="'+today()+'"><label for="gT">'+(need?'Note':'What happened (optional)')+'</label><textarea id="gT" rows="3" maxlength="1000" placeholder="'+(need?'First flowers, pruned, 12 lb picked':'Deer, drought, borers')+'"></textarea><p class="err" id="gE" role="alert"></p><div class="acts"><button type="button" data-a="back">Cancel</button><button class="go">Save</button></div></form>',{back});
+  $('sheet').querySelector('form').onsubmit=e=>{e.preventDefault();const d=$('gD').value,t=$('gT').value.trim();
+    const er=!C.validDay(d)?'Pick a date.':d>today()?'That date is in the future.':min&&d<min?'That is before it was planted ('+nice(min)+').':need&&!t?'Write something first.':'';if(er){$('gE').textContent=er;return}done(d,t)}}
+function sure(t,msg,yes,go,back){sheet('<h1>'+esc(t)+'</h1><p>'+esc(msg)+'</p><div class="acts"><button data-a="no">Cancel</button><button data-a="yes" class="danger">'+esc(yes)+'</button></div>',{no:back||shut,yes:go})}
+
+/* ---------- dry spells ---------- */
+function dryBanner(){if(!ALL||!D)return;const d=C.dry(D,ALL.dry,today()),b=$('dryB');b.hidden=!d||!!mode;if(d)b.textContent=d.days+(d.indoor?' days since watering in the greenhouse. ':' days without a good rain. ')+(d.list.length===1?d.list[0].name+' could':d.list.length+' young plants could')+' use water.'}
+function drySheet(){const r=ALL.dry,d=C.dry(D,r,today()),t=today(),w=C.young(D,r,t),opt=(o,v)=>o.map(x=>'<option value="'+x[0]+'"'+(x[0]===v?' selected':'')+'>'+x[1]+'</option>').join('');
+  sheet('<h1>Dry spells</h1>'+(d?'<p>'+(d.soon?'<b>A good rain is forecast for '+nice(d.soon)+'</b>, so you may be able to wait.':'No good rain (¼ inch or more in a day) is forecast in the next three days.')+'</p>'+byName(d.list,p=>p.name).map(([p,...o])=>'<button class="row" data-a="go" data-id="'+p.id+'"><span><b>'+esc(p.name)+(o.length?' ('+(o.length+1)+')':'')+'</b><span class="small soft">'+p.n+' days since rain or watering</span></span></button>').join('')+'<div class="acts"><button data-a="all" class="go">I watered them all today</button></div>':
+    '<p>'+(D.sample?'Set up your property first, then this will watch your young plants.':!C.season(t,D.home.lat)?'Nothing to do right now. Dry spells are watched from '+(D.home.lat>=0?'April through October':'October through April')+', when plants are growing.':'Nothing is too dry right now.')+(D.sample?'':' '+(w.length===1?'1 plant is':w.length+' plants are')+' young enough to watch.')+'</p>')+
+  '<h2>When to speak up</h2><label for="dL">Days without a good rain</label><select id="dL">'+opt([[7,'7 days'],[10,'10 days'],[14,'14 days'],[21,'21 days']],r.limit)+'</select><label for="dY">Plants to watch</label><select id="dY">'+opt([[1,'First year in the ground'],[2,'First two years'],[3,'First three years'],[99,'All my plants']],r.years)+'</select>'+
+  '<label class="row"><span><b>Phone notifications</b><span class="small soft">Checks once a day, even when the app is closed</span></span><input type="checkbox" id="dO"'+(r.on?' checked':'')+'></label><p class="small soft" id="dN">'+(r.on&&N&&!N.canNotify()?'Your phone is blocking notifications from Plant Map. Turn them on in the phone\'s settings.':'')+'</p>'+(r.on?'<div class="acts"><button data-a="test">Send a test notification</button></div>':''),
+  {go:b=>openSpotOnMap(b.dataset.id),test:()=>toast(N&&N.testNotify()?'Sent. Look at the top of your screen.':'That did not go through. Check that notifications are allowed for Plant Map.'),
+   all:()=>{const ids=new Set(d.list.map(p=>p.id));D.spots.forEach(s=>{if(ids.has(s.id))cur(s).watered=t});save();draw();drySheet();toast('Saved. Their dry count starts over today.')}});
+  $('dL').onchange=()=>{r.limit=+$('dL').value;save();draw();drySheet()};$('dY').onchange=()=>{r.years=+$('dY').value;save();draw();drySheet()};
+  $('dO').onchange=()=>{if(!$('dO').checked){r.on=false;save();return drySheet()}if(!N)return toast('Notifications work in the phone app');N.askNotify()}}
+window.onNotify=a=>{ALL.dry.on=a==='yes';save();drySheet();toast(a==='yes'?'Alerts are on.':'Notifications are not allowed, so alerts stay inside the app.')};
+function openSpotOnMap(id){const s=D.spots.find(x=>x.id===id);if(!s)return;const said=hiding();reveal(s);draw();settled=true;map.setView([s.lat,s.lon],Math.max(map.getZoom(),20),{animate:false});map.panBy([0,Math.round(map.getSize().y*.3)],{animate:false});spotSheet(s.id);if(said&&!D.hide)toast('This one is past your border, so the area outside is showing again.')}
+
+/* ---------- lists and layers ---------- */
+function list(){const a=D.spots.slice().sort((x,y)=>cur(x).name.localeCompare(cur(y).name));
+  sheet('<h1>Plant list</h1><p class="soft">'+(D.sample?'':esc(D.name)+', ')+(a.length===1?'1 spot':a.length+' spots')+'</p>'+(a.length?byName(a,s=>cur(s).name).map(m=>{const r=m.map(s=>{const p=cur(s),g=p.status!=='alive';return'<button class="row" data-a="go" data-id="'+s.id+'"><i class="dot '+p.layer+(g?' gone':'')+'"></i><span><b>'+esc(p.name)+'</b><span class="small soft">'+(g?'Gone since '+nice(p.ended):p.planted?'Planted '+nice(p.planted):'Already here')+'</span></span></button>'}).join('');return m.length<2?r:'<details class="grp"><summary><i class="dot '+cur(m[0]).layer+'"></i><span><b>'+esc(cur(m[0]).name)+'</b><span class="small soft">'+m.length+' spots</span></span></summary>'+r+'</details>'}).join(''):'<p>Nothing planted yet. Tap Add plant to start.</p>'),
+  {go:b=>openSpotOnMap(b.dataset.id)})}
+/* ---------- photo choices ---------- */
+const PI=new Map(),MDY=()=>Photos.inMaryland(D.home.lat,D.home.lon);
+/* Until the lookup answers, offer the ones that are safe to offer */
+const info=()=>PI.get(D)&&PI.get(D).i||{md:MDY()&&D.photo!=='esri',md3:false,md57:false,doq:false,esri:{}};
+/* Android shows a frozen copy of the list, so keep it shut until the whole list is ready */
+function fillPhotos(el,val){const st=PI.get(D)||{},ready=!!(st.i||st.bad),g=Photos.choices(D.home.lat,D.home.lon,info(),nice),all=g.flatMap(x=>x[1]).map(x=>x[0]);el.disabled=!ready;
+  el.innerHTML=!ready?'<option value="'+esc(val)+'">Finding photos for your property…</option>':(all.includes(val)?'':'<option value="'+esc(val)+'">Photo in use</option>')+g.map(x=>'<optgroup label="'+esc(x[0])+'">'+x[1].map(o=>'<option value="'+o[0]+'">'+esc(o[1])+'</option>').join('')+'</optgroup>').join('');el.value=val;
+  const w=$('pW'),c=$('pC');if(w)w.textContent=st.i?(Photos.soft(val)?'This one is blurry up close. Zoom out until it makes sense.':val===Photos.clearest(st.i)?'This is the clearest photo of your property.':'Only photos that cover your property are listed.'):st.bad?'The full list did not load. Close this and open it again to retry.':'This takes a few seconds the first time.';
+  if(c)c.disabled=!ready||val===Photos.clearest(info());lookPhotos()}
+/* A picture of the wrong place comes back as one flat color */
+async function hasPicture(home,id){const M=L.CRS.EPSG3857,P=Shade.plane(home),a=M.project(L.latLng(P.from(-60,-60))),b=M.project(L.latLng(P.from(60,60)));
+  const r=await fetch('md/'+mdPath(id)+'?bbox='+[a.x,a.y,b.x,b.y].map(v=>v.toFixed(1)).join(',')+'&bboxSR=3857&imageSR=3857&size=48,48&format=jpg&f=image');if(!r.ok)throw 0;
+  const bm=await createImageBitmap(await r.blob()),c=document.createElement('canvas');c.width=c.height=48;const g=c.getContext('2d');g.drawImage(bm,0,0);const d=g.getImageData(0,0,48,48).data;let lo=255,hi=0;for(let i=0;i<d.length;i+=4){lo=Math.min(lo,d[i+1]);hi=Math.max(hi,d[i+1])}return hi-lo>14}
+async function lookPhotos(){const who=D,home=who.home,had=PI.get(who);if(had&&(had.i||had.busy))return;const key='photos3:'+home.lat.toFixed(4)+','+home.lon.toFixed(4);
+  try{const o=JSON.parse(localStorage.getItem(key));if(o&&Date.now()-o.at<(o.part?864e5:2592e6)){PI.set(who,{i:o.i});return refill(who)}}catch(e){}
+  PI.set(who,{busy:true});const q='/identify?geometry='+home.lon.toFixed(5)+','+home.lat.toFixed(5)+'&geometryType=esriGeometryPoint&sr=4326&layers=all&tolerance=1&mapExtent='+[home.lon-.001,home.lat-.001,home.lon+.001,home.lat+.001].map(v=>v.toFixed(5)).join(',')+'&imageDisplay=800,800,96&returnGeometry=false&f=json';
+  let failed=0,guessed=false;const i={esri:{}},jobs=[],fetch=u=>window.fetch(u,{signal:AbortSignal.timeout(15000)});
+  for(const [id,rel] of Photos.WB.concat([['live',Photos.LIVE]]))jobs.push(fetch('meta/World_Imagery_Metadata_'+rel+'/MapServer'+q).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{if(id==='live'){const b=Photos.best(j);i.esri.live=b.date;i.max=b.max}else i.esri[id]=Photos.taken(j)}).catch(()=>failed++));
+  if(Photos.inMaryland(home.lat,home.lon))jobs.push(fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&lat='+home.lat.toFixed(3)+'&lon='+home.lon.toFixed(3)).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{const a=j.address||{};i.county=String(a.county||a.city||'').replace(/ County$/,'')}).catch(()=>failed++));
+  if(Photos.inMaryland(home.lat,home.lon))for(const id of ['md','md3','md57','doq'])jobs.push(hasPicture(home,id).then(v=>{i[id]=v}).catch(()=>{failed++;guessed=true;i[id]=id==='md'}));
+  await Promise.all(jobs);if(failed>=jobs.length){PI.set(who,{bad:true});setTimeout(()=>PI.delete(who),4000);return refill(who)}
+  PI.set(who,{i});if(!guessed)try{localStorage.setItem(key,JSON.stringify({at:Date.now(),part:failed>0,i}))}catch(e){}refill(who)}
+function refill(who){if(D!==who)return;sharpen();for(const id of ['pP','cA','cB'])if($(id)&&$(id).isConnected&&$(id).options.length){const v=$(id).value,g=Photos.choices(D.home.lat,D.home.lon,info(),nice);if(v)fillPhotos($(id),v)}}
+/* Two photos with a line between them */
+function compareMode(){const g=()=>Photos.choices(D.home.lat,D.home.lon,info(),nice);let list=g();const flat=list.flatMap(x=>x[1]).map(x=>x[0]),spring=(list.find(x=>/bare/.test(x[0]))||[0,[]])[1].map(x=>x[0]);
+  let a=spring.length>1?spring[spring.length-1]:flat.filter(x=>x!==D.photo).pop()||'esri',b=D.photo;if(a===b)a=flat.find(x=>x!==b)||(b==='esri'?'wb10':'esri');cmp=[a,b];
+  const clip=()=>{if(!cmp)return;const s=map.getSize(),x=s.x*$('cX').value/100,c=photo(cmp[1]).getContainer();$('split').style.left=x+'px';if(!c)return;
+    const m=60,q=[[x,-m],[s.x+m,-m],[s.x+m,s.y+m],[x,s.y+m]].map(p=>map.containerPointToLayerPoint(L.point(p[0],p[1])));c.style.clipPath='polygon('+q.map(p=>p.x.toFixed(1)+'px '+p.y.toFixed(1)+'px').join(',')+')';const l=photo(cmp[0]).getContainer();if(l)l.style.clipPath=''};
+  const ev='move zoom rotate resize viewreset zoomend';
+  const stop=()=>{map.off(ev,clip);for(const k of cmp){const c=photo(k).getContainer();if(c)c.style.clipPath=''}cmp=null;$('cmpbox').hidden=$('split').hidden=true;endMode()};
+  const pick=()=>{let x=$('cA').value,y=$('cB').value;if(x===y){if(x===cmp[0]){x=cmp[1];$('cA').value=x}else{y=cmp[0];$('cB').value=y}}cmp=[x,y];draw();clip()};
+  setMode('Drag the slider to wipe between the two photos.',[['Swap sides',()=>{cmp=[cmp[1],cmp[0]];$('cA').value=cmp[0];$('cB').value=cmp[1];draw();clip()}],['Done',stop,'go']]);modeBtns.lastChild.dataset.back=1;
+  $('cross').hidden=true;$('cmpbox').hidden=$('split').hidden=false;$('cX').value=50;fillPhotos($('cA'),cmp[0]);fillPhotos($('cB'),cmp[1]);$('cA').onchange=$('cB').onchange=pick;$('cX').oninput=clip;resize(map.getCenter());map.on(ev,clip);redo=clip;clip()}
+/* Opens the Google Maps app at the middle of the screen */
+function seeGoogle(){const c=mid();if(N&&N.googleMaps)N.googleMaps(+c[0].toFixed(6),+c[1].toFixed(6));else toast('This opens Google Maps in the phone app')}
+function layers(){sheet('<h1>Layers</h1>'+'<h2>Photo to use</h2><label for="pP" class="small soft" id="pW"></label><select id="pP"></select><div class="acts"><button data-a="best" id="pC">Use the clearest photo</button></div><div class="acts"><button data-a="cmp">Compare two photos</button><button data-a="goog">See in Google Maps</button></div>'+'<h2>Show on the map</h2>'+Object.keys(LAYERS).map(k=>'<label class="row"><i class="dot '+k+'"></i><span>'+LAYERS[k][0]+'</span><input type="checkbox" data-k="'+k+'"'+(show[k]?' checked':'')+'></label>').join('')+
+  '<label class="row"><i class="dot canopy ring"></i><span>Plants outside the property line</span><input type="checkbox" data-k="outside"'+(show.outside?' checked':'')+'></label>'+
+  '<h2>Border</h2>'+(rings('line').length?hideRow():'<p class="soft">Draw your property line and you can hide everything past it.</p><div class="acts"><button data-a="line">Draw property line</button></div>')+
+  '',{line:()=>trace('line'),best:()=>{$('pP').value=Photos.clearest(info());$('pP').onchange()},cmp:compareMode,goog:seeGoogle});fillPhotos($('pP'),D.photo);wireHide();
+  $('pP').onchange=()=>{D.photo=$('pP').value;D.view='photo';if(Photos.soft(D.photo)&&map.getZoom()>18){settled=true;map.setZoom(18,{animate:false})}save();draw();fillPhotos($('pP'),D.photo)};
+  $('sheet').querySelectorAll('[data-k]').forEach(c=>c.onchange=()=>{show[c.dataset.k]=c.checked;draw()})}
+
+/* ---------- ground heights ---------- */
+const GR=new Map(),ground=()=>GR.get(D)&&GR.get(D).g||null;
+/* Everything placed near the house, in metres from it */
+function placed(){const P=Shade.plane(D.home);return D.shapes.flatMap(s=>s.pts).concat(D.spots.map(s=>[s.lat,s.lon])).map(p=>P.to(p[0],p[1])).filter(p=>Math.hypot(p[0],p[1])<450).concat([[0,0]])}
+async function heights(home,cx,cy,side,n){const P=Shade.plane(home),h=side/2,M=L.CRS.EPSG3857,a=M.project(L.latLng(P.from(cx-h,cy-h))),b=M.project(L.latLng(P.from(cx+h,cy+h)));
+  const r=await fetch('elev?bbox='+[a.x,a.y,b.x,b.y].map(v=>v.toFixed(2)).join(',')+'&bboxSR=3857&imageSR=3857&size='+n+','+n+'&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image');if(!r.ok)throw new Error(r.status);
+  const im=await(await GeoTIFF.fromArrayBuffer(await r.arrayBuffer())).getImage(),z=Float32Array.from((await im.readRasters())[0]);if(z.length!==n*n)throw new Error('size');
+  const real=v=>v>-500&&v<9000,good=z.filter(real);if(good.length<z.length*.98)throw new Error('none');const m=good.sort()[good.length>>1];return z.map(v=>real(v)?v:m)}
+/* Downloaded once per property and kept; fetched again only if something is placed near the edge */
+async function getGround(retry){const who=D,old=GR.get(who);if(old&&(old.busy||(!retry&&old.msg)))return;
+  const pts=placed(),covers=g=>pts.every(p=>g.has(p[0],p[1],25)),key='ground1:'+who.home.lat.toFixed(5)+','+who.home.lon.toFixed(5);if(old&&old.g&&covers(old.g))return;
+  const tell=()=>{if(D!==who)return;if(redo)redo();else if(openSpot&&!$('sheet').hidden){const y=$('sheet').scrollTop;spotSheet(openSpot);$('sheet').scrollTop=y}};
+  try{const t=localStorage.getItem(key);if(t){const g=Ground.unpack(t);if(covers(g)){GR.set(who,{g});return tell()}}}catch(e){}
+  GR.set(who,{g:old&&old.g,busy:true});tell();
+  try{const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),side=Math.max(x1-x0,y1-y0)+200,cx=(x0+x1)/2,cy=(y0+y1)/2,n=200;
+    const z=await heights(who.home,cx,cy,side,n);let g=Ground.make(z,n,side/n,cx-side/2,cy+side/2);
+    try{const far=await heights(who.home,0,0,3000,128);g=Ground.make(z,n,side/n,g.x0,g.y1,Ground.skyline(far,128,3000/128,g.at(0,0),side*.71))}catch(e){}
+    GR.set(who,{g});const t=Ground.pack(g);try{localStorage.setItem(key,t)}catch(e){Object.keys(localStorage).filter(k=>k.startsWith('ground1:')).forEach(k=>localStorage.removeItem(k));try{localStorage.setItem(key,t)}catch(_){}}
+  }catch(e){GR.set(who,{g:old&&old.g,msg:e.message==='none'?'There are no ground heights for this place. They cover the United States.':'Ground heights did not load.'})}
+  tell()}
+const ftOff=m=>{const f=Math.round(Math.abs(m)/FT);return f<1?'Level with your house':f+(f===1?' foot ':' feet ')+(m<0?'below':'above')+' your house'};
+const tilt=s=>s.pct<2?'nearly flat':Math.round(s.pct)+'% slope facing '+Ground.way(s.faces);
+function slopeLine(s){const G=ground();if(!G)return'';const [x,y]=Shade.plane(D.home).to(s.lat,s.lon);if(!G.has(x,y,3))return'';return'<p>Ground: <b>'+tilt(G.slope(x,y))+'</b>. '+ftOff(G.at(x,y)-G.at(0,0))+'.</p>'}
+/* A picture laid over the map; paintCell gives [r,g,b,alpha] for a point in metres */
+function raster(x0,y1,w,h,cell,paintCell){const P=Shade.plane(D.home),nx=Math.max(1,Math.round(w/cell)),ny=Math.max(1,Math.round(h/cell)),cv=document.createElement('canvas');cv.width=nx;cv.height=ny;const g=cv.getContext('2d'),im=g.createImageData(nx,ny);
+  for(let j=0,k=0;j<ny;j++)for(let i=0;i<nx;i++,k+=4){const c=paintCell(x0+(i+.5)*w/nx,y1-(j+.5)*h/ny);if(c){im.data[k]=c[0];im.data[k+1]=c[1];im.data[k+2]=c[2];im.data[k+3]=c[3]}}g.putImageData(im,0,0);return{cv,box:[P.from(x0,y1-h),P.from(x0+w,y1)]}}
+function waterMode(){
+  const P=Shade.plane(D.home);let lines=true,W=null,of=null,img=null,step=1,wait=0,view='';
+  const here=()=>{const G=ground();if(!G||!W)return;const c=map.getCenter(),[x,y]=P.to(c.lat,c.lng);if(!G.has(x,y,2)){modeText.textContent='Slide back toward your property.';$('sHere').textContent='';return}
+    const i=Math.floor((x-G.x0)/G.cell),j=Math.floor((G.y1-y)/G.cell);let a=0,p=0;for(let q=-1;q<2;q++)for(let r=-1;r<2;r++){const k=Math.max(0,Math.min(G.n-1,j+q))*G.n+Math.max(0,Math.min(G.n-1,i+r));a=Math.max(a,W.area[k]);p=Math.max(p,W.pool[k])}
+    const sq=a/FT/FT,nice=sq<1000?Math.round(sq/50)*50:Math.round(sq/500)*500,s=tilt(G.slope(x,y));modeText.textContent=s[0].toUpperCase()+s.slice(1)+'. '+ftOff(G.at(x,y)-G.at(0,0))+'.';
+    $('sHere').textContent=p>.1?'Low spot. Water could sit here up to '+(p/FT<1?Math.round(p/FT*12)+' inches':(p/FT).toFixed(1)+' feet')+' deep before it spills over.':sq<600?'Little water runs through here.':'About '+nice.toLocaleString('en-US')+' square feet of ground drains through here. An inch of hard rain could bring up to '+(Math.round(nice*.623/100)*100).toLocaleString('en-US')+' gallons.'};
+  const paint=()=>{const S=GR.get(D)||{},G=S.g,b=modeBtns.children[0];if(!G){gShade.clearLayers();modeText.textContent=S.msg||'Getting ground heights…';$('sHere').textContent=S.msg?'':'This happens once for each property.';b.textContent=S.msg?'Try again':'Hide contours';return}
+    b.textContent=lines?'Hide contours':'Show contours';
+    if(of!==G){of=G;W=Ground.water(G);img=null}const id=D.view+lines;if(!img||view!==id){view=id;img=picture(G)}
+    gShade.clearLayers();L.imageOverlay(img,[P.from(G.x0,G.y1-G.n*G.cell),P.from(G.x0+G.n*G.cell,G.y1)],{pane:'heat',interactive:false,alt:'Water flow'}).addTo(gShade);here()};
+  const picture=G=>{const n=G.n,K=5,photo=D.view==='photo',r=raster(G.x0,G.y1,n*G.cell,n*G.cell,G.cell,(x,y)=>{const k=Math.min(n-1,Math.floor((G.y1-y)/G.cell))*n+Math.min(n-1,Math.floor((x-G.x0)/G.cell));if(W.pool[k]>.1)return[20,120,120,150];const t=(Math.log10(W.area[k])-2.15)/1.3;return t>0?[photo?70:25,photo?170:105,photo?255:185,Math.min(1,t)*225]:null});
+    const cv=document.createElement('canvas');cv.width=cv.height=n*K;const g=cv.getContext('2d');g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.drawImage(r.cv,0,0,n*K,n*K);
+    const lvl=(G.hi-G.lo)/FT;step=[1,2,5,10,20,50,100].find(s=>lvl/s<=28)||200;
+    if(lines){const z=Float64Array.from(W.smooth,v=>v/FT);for(const heavy of [false,true]){g.beginPath();for(const s of Ground.contours(z,n,step,60000))if((s[4]%5===0)===heavy){g.moveTo((s[0]+.5)*K,(s[1]+.5)*K);g.lineTo((s[2]+.5)*K,(s[3]+.5)*K)}g.strokeStyle=photo?'rgba(255,226,170,.85)':'rgba(120,72,28,.7)';g.lineWidth=heavy?2.4:1.1;g.stroke()}}
+    g.fillStyle=photo?'#fff':'#17466b';for(let j=10;j<n;j+=14)for(let i=10;i<n;i+=14){const s=G.slope(G.x0+(i+.5)*G.cell,G.y1-(j+.5)*G.cell);if(s.pct<2)continue;g.save();g.translate((i+.5)*K,(j+.5)*K);g.rotate(s.faces*Math.PI/180);g.beginPath();g.moveTo(0,-11);g.lineTo(4.5,7);g.lineTo(0,4);g.lineTo(-4.5,7);g.fill();g.restore()}
+    return cv.toDataURL()};
+  const moved=()=>{clearTimeout(wait);wait=setTimeout(here,40)};
+  setMode('',[['Hide contours',()=>{const S=GR.get(D);if(S&&!S.g){if(S.msg)getGround(true);return}lines=!lines;paint()}],['What is this?',()=>toast('Blue is where rain runs together. Teal is a low spot. Arrows point downhill. Each brown line stays level'+(ground()?', '+step+(step===1?' foot':' feet')+' of height apart':'')+'. A swale is dug along a line.')],['Done',()=>{map.off('move',moved);clearTimeout(wait);endMode()},'go']]);
+  modeBtns.lastChild.dataset.back=1;$('sunbox').hidden=false;$('sunbox').classList.add('only');redo=paint;const c=map.getCenter();paint();resize(c);map.on('move',moved);getGround(true)}
+
+/* ---------- sun and shade ---------- */
+const SM=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const clock=d=>d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}),HOUR=h=>(Math.round(h*10)/10).toFixed(1).replace('.0','');
+const midMonth=m=>new Date(new Date().getFullYear(),m,21,12);
+/* What the plant's own spot gets, not counting its own shade */
+function sunLine(s){const day=midMonth(D.home.lat<0?11:5),P=Shade.plane(D.home),[x,y]=P.to(s.lat,s.lon),G=ground(),h=Shade.hours(Shade.casters(D,G),x,y,Shade.track(day,D.home,10),10,true,s.id,G);
+  return'<p>Sun in '+SM[day.getMonth()]+': <b>about '+HOUR(h)+' hours a day</b> ('+Shade.kind(h)+')</p>'+slopeLine(s)}
+function sunMode(){
+  let G=ground(),cs=Shade.casters(D,G);const P=Shade.plane(D.home),STEP=10,guess=D.spots.filter(s=>cur(s).status==='alive'&&cur(s).layer==='canopy'&&!cur(s).height).length;
+  let at=new Date(),tr,heat=false,timer=0,raf=0,wait=0;
+  const stopPlay=()=>{clearInterval(timer);timer=0;const b=modeBtns.querySelector('[data-play]');if(b)b.textContent='Play the day'};
+  const day=()=>{tr=Shade.track(at,D.home,STEP);$('sM').value=at.getMonth();$('sMl').textContent=at.getDate()===21?SM[at.getMonth()]:SM[at.getMonth()].slice(0,3)+' '+at.getDate();
+    if(tr.length){$('sT').min=Math.max(0,tr[0].m);$('sT').max=Math.min(1439,tr[tr.length-1].m)}};
+  const here=()=>{const c=map.getCenter(),[x,y]=P.to(c.lat,c.lng),h=Shade.hours(cs,x,y,tr,STEP,Shade.leafy(at,D.home.lat),null,G);
+    modeText.textContent=rings('house').some(r=>C.inside([c.lat,c.lng],r))?'The crosshair is on a building.':'At the crosshair: '+HOUR(h)+' hours of sun a day, '+Shade.kind(h)};
+  const paint=()=>{raf=0;gShade.clearLayers();$('sTl').textContent=clock(at);$('sT').value=at.getHours()*60+at.getMinutes();here();
+    if(heat)return heatMap();const s=Shade.sun(at,D.home.lat,D.home.lon);
+    if(s.el<3){$('sHere').textContent='The sun is down or too low at this time. Slide the time to see shade.';return}
+    note();if(G){const leaf=Shade.leafy(at,D.home.lat),p=placed(),xs=p.map(q=>q[0]),ys=p.map(q=>q[1]),x0=Math.min(...xs)-30,x1=Math.max(...xs)+30,y0=Math.min(...ys)-30,y1=Math.max(...ys)+30;
+      const r=raster(x0,y1,x1-x0,y1-y0,Math.max(.4,Math.max(x1-x0,y1-y0)/200),(x,y)=>{const k=Shade.light(cs,x,y,s.az,s.el,leaf,null,G);return k<1?[15,26,51,k?40:115]:null});L.imageOverlay(r.cv.toDataURL(),r.box,{pane:'heat',interactive:false,alt:'Shade'}).addTo(gShade);return}
+    for(const q of Shade.shadows(cs,D.home,s.az,s.el,Shade.leafy(at,D.home.lat)))L.polygon(q.pts,{renderer:q.thin?thinR:shadeR,pane:q.thin?'thin':'shade',color:'#0f1a33',weight:1,fillColor:'#0f1a33',fillOpacity:1,interactive:false,smoothFactor:0}).addTo(gShade)};
+  const note=()=>{$('sHere').textContent=!cs.length?'Nothing here casts shade yet. Add trees or trace your house.':guess?guess+(guess===1?' tree is using a guessed height.':' trees are using guessed heights.')+' Set the real ones with Edit.':'Slide the map to check another spot.';const S=GR.get(D)||{};if(!S.g)$('sHere').textContent+=S.msg?' '+S.msg+' Assuming flat ground.':' Getting the slope of your ground…'};
+  /* Adds up a whole day of sun for a grid of points inside the border */
+  const heatMap=()=>{note();const line=rings('line'),box=L.latLngBounds(line.length?line.flat():[P.from(-35,-35),P.from(35,35)]),a=P.to(box.getSouth(),box.getWest()),b=P.to(box.getNorth(),box.getEast()),w=b[0]-a[0],h=b[1]-a[1],cell=Math.max(.6,Math.max(w,h)/80),nx=Math.max(1,Math.ceil(w/cell)),ny=Math.max(1,Math.ceil(h/cell));
+    const big=6,cv=document.createElement('canvas');cv.width=nx*big;cv.height=ny*big;const g=cv.getContext('2d'),leaf=Shade.leafy(at,D.home.lat),t2=Shade.track(at,D.home,20),LR=line.map(r=>r.map(p=>P.to(p[0],p[1]))),HR=rings('house').map(r=>r.map(p=>P.to(p[0],p[1])));
+    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const x=a[0]+(i+.5)*w/nx,y=b[1]-(j+.5)*h/ny;if((LR.length&&!LR.some(r=>Shade.within(x,y,r)))||HR.some(r=>Shade.within(x,y,r)))continue;const v=Shade.hours(cs,x,y,t2,20,leaf,null,G);g.fillStyle=v>=6?'#f4c430':v>=3?'#6fae8f':'#2d3a6b';g.fillRect(i*big,j*big,big,big)}
+    L.imageOverlay(cv.toDataURL(),box,{pane:'heat',opacity:.72,interactive:false,alt:'Hours of sun'}).addTo(gShade)};
+  const soon=()=>{if(!raf)raf=requestAnimationFrame(paint)},moved=()=>{clearTimeout(wait);wait=setTimeout(here,60)};
+  const done=()=>{stopPlay();clearTimeout(wait);if(raf)cancelAnimationFrame(raf);map.off('move',moved);endMode()};
+  setMode('',[['Now',()=>{stopPlay();setHeat(false);at=new Date();day();soon()}],['Play the day',b=>{if(timer)return stopPlay();setHeat(false);if(!tr.length)return;let m=tr[0].m;const end=tr[tr.length-1].m;b.textContent='Stop';timer=setInterval(()=>{at=new Date(at.getFullYear(),at.getMonth(),at.getDate(),0,m);soon();m+=10;if(m>end)stopPlay()},90)}],['Sun map',()=>{stopPlay();setHeat(!heat);if(tr.length)soon()}],['Done',done,'go']]);
+  const setHeat=v=>{heat=v;$('sTr').hidden=v;$('legend').hidden=!v;modeBtns.children[2].textContent=v?'Shade view':'Sun map'};
+  modeBtns.children[1].dataset.play=1;modeBtns.lastChild.dataset.back=1;setHeat(false);
+  $('sM').oninput=()=>{stopPlay();const m=at.getHours()*60+at.getMinutes();at=new Date(at.getFullYear(),+$('sM').value,21,0,m);day();if(tr.length){const k=Math.min(Math.max(m,tr[0].m),tr[tr.length-1].m);at=new Date(at.getFullYear(),at.getMonth(),21,0,k)}soon()};
+  $('sT').oninput=()=>{stopPlay();at=new Date(at.getFullYear(),at.getMonth(),at.getDate(),0,+$('sT').value);soon()};
+  day();if(Shade.sun(at,D.home.lat,D.home.lon).el<4){at=new Date(at.getFullYear(),at.getMonth(),at.getDate(),12);}
+  $('sunbox').hidden=false;$('sunbox').classList.remove('only');const c=map.getCenter();redo=()=>{const n=ground();if(n!==G){G=n;cs=Shade.casters(D,G)}soon()};paint();resize(c);map.on('move',moved);getGround(true)}
+
+/* ---------- drawing the property ---------- */
+const hideRow=()=>'<label class="row"><span><b>Hide everything outside</b><span class="small soft">'+(rings('outer').length?'Cuts off at your shade tree border':'Cuts off at your property line')+'</span></span><input type="checkbox" id="hO"'+(D.hide?' checked':'')+'></label>';
+function wireHide(){if($('hO'))$('hO').onchange=()=>{D.hide=$('hO').checked;save();draw()}}
+function shadeBorder(){const L0=rings('line');if(!L0.length)return trace('outer');
+  sheet('<form novalidate><h1>Shade tree border</h1><p>This is a second border around your property line, for big trees next door that shade you.</p><label for="gF">How far past your line, in feet</label><input id="gF" type="number" inputmode="decimal" min="5" max="500" value="50"><p class="small soft">You can drag the corners in or out afterwards.</p><p class="err" id="gX" role="alert"></p><div class="acts"><button type="button" data-a="own">Trace it myself</button><button class="go">Make it</button></div></form>',{own:()=>trace('outer')});
+  $('sheet').querySelector('form').onsubmit=e=>{e.preventDefault();const f=parseFloat($('gF').value);if(!(f>=5&&f<=500))return $('gX').textContent='Pick a distance from 5 to 500 feet.';
+    const big=L0.slice().sort((a,b)=>C.reach(b)-C.reach(a))[0],p=C.grow(big,f);if(!p)return $('gX').textContent='That did not work with this property line. Tap Trace it myself.';
+    const s={id:C.uid(),type:'outer',pts:p};D.shapes.push(s);save();draw();editShape(s)}}
+function outline(){sheet('<h1>Draw the property</h1><p>Trace things on the photo once. They become your clean map.</p>'+Object.keys(SHAPES).filter(k=>!PERMA.includes(k)).map(k=>'<button class="row" data-a="t" data-k="'+k+'"><span><b>'+SHAPES[k][0]+'</b></span></button>').join('')+'<button class="row" data-a="bar"><span><b>Rain barrel</b></span></button><button class="row" data-a="perma"><span><b>Permaculture</b><span class="small soft">Swales, mounds, herb spirals and more</span></span></button>'+
+  (D.shapes.length||D.barrels.length||D.things.length?'<h2>Already there</h2>'+D.things.map(thingRow).join('')+D.barrels.map(b=>'<button class="row" data-a="bo" data-id="'+b.id+'"><span><b>Rain barrel</b><span class="small soft">'+gal(b.gal)+' gallons</span></span></button>').join('')+D.shapes.map(s=>'<button class="row" data-a="ed" data-id="'+s.id+'"><span><b>'+SHAPES[s.type][0]+'</b><span class="small soft">'+size(s)+'</span></span></button>').join(''):''),
+  {perma,th:thingOpen,bar:barrelAdd,bo:b=>barrelSheet(D.barrels.find(x=>x.id===b.dataset.id)),t:b=>b.dataset.k==='outer'?shadeBorder():b.dataset.k==='pond'?ovalStart('pond'):trace(b.dataset.k),ed:b=>shapeSheet(D.shapes.find(x=>x.id===b.dataset.id))})}
+/* ---------- permaculture ---------- */
+const thingRow=t=>'<button class="row" data-a="th" data-id="'+t.id+'"><i class="dot thing" style="--c:'+THINGS[t.kind][2]+'"></i><span><b>'+esc(t.name)+'</b><span class="small soft">'+t.width+' ft wide</span></span></button>',thingOpen=b=>thingSheet(D.things.find(x=>x.id===b.dataset.id));
+function perma(){const mine=D.shapes.filter(s=>PERMA.includes(s.type)),say={swale:'Finds the level line for you',berm:'Trace along the top',hugel:'Start with an oval',rgarden:'Start with an oval',zone:'Trace around the planting'};
+  sheet('<h1>Permaculture</h1><h2>Shape of the land</h2>'+PERMA.map(k=>'<button class="row" data-a="t" data-k="'+k+'"><span><b>'+SHAPES[k][0]+'</b><span class="small soft">'+say[k]+'</span></span></button>').join('')+
+  '<h2>Things to place</h2>'+Object.keys(THINGS).map(k=>'<button class="row" data-a="add" data-k="'+k+'"><i class="dot thing" style="--c:'+THINGS[k][2]+'"></i><span><b>'+THINGS[k][0]+'</b>'+(k==='other'?'<span class="small soft">Worm bin, arbor, fire pit: you name it</span>':'')+'</span></button>').join('')+
+  (mine.length||D.things.length?'<h2>Already there</h2>'+D.things.map(thingRow).join('')+mine.map(s=>'<button class="row" data-a="ed" data-id="'+s.id+'"><span><b>'+SHAPES[s.type][0]+'</b><span class="small soft">'+size(s)+'</span></span></button>').join(''):''),
+  {t:b=>b.dataset.k==='swale'?swaleStart():OVAL[b.dataset.k]?ovalStart(b.dataset.k):trace(b.dataset.k),add:b=>thingAdd(b.dataset.k),th:thingOpen,ed:b=>shapeSheet(D.shapes.find(x=>x.id===b.dataset.id))})}
+function thingAdd(kind){setMode('Slide the map until the crosshair is on the middle of it.',[['Cancel',endMode],['Put it here',()=>{const at=mid();endMode();thingForm({id:C.uid(),kind,lat:at[0],lon:at[1],name:kind==='other'?'':THINGS[kind][0],width:THINGS[kind][1],built:'',note:''},true)},'go']])}
+function thingForm(t,add){
+  sheet('<form novalidate><h1>'+(add?'Add: ':'Edit: ')+THINGS[t.kind][0].toLowerCase()+'</h1><label for="obN">Name</label><input id="obN" maxlength="80" autocomplete="off" placeholder="Worm bin" value="'+esc(t.name)+'"><label for="obW">Width in feet</label><input id="obW" type="number" inputmode="decimal" min="0.5" max="200" step="0.5" value="'+t.width+'"><label for="obB">Date built (optional)</label><input id="obB" type="date" max="'+today()+'" value="'+t.built+'"><label for="obT">Notes (optional)</label><textarea id="obT" rows="3" maxlength="1000">'+esc(t.note)+'</textarea><p class="err" id="obE" role="alert"></p><div class="acts"><button type="button" data-a="no">Cancel</button><button class="go">Save</button></div></form>',{no:()=>add?shut():thingSheet(t)});
+  $('sheet').querySelector('form').onsubmit=e=>{e.preventDefault();const n=$('obN').value.trim(),w=parseFloat($('obW').value),b=$('obB').value,er=!n?'Give it a name.':!(w>=.5&&w<=200)?'Width should be between 0.5 and 200 feet.':$('obB').validity.badInput||(b&&!C.validDay(b))?'That date is not complete.':b>today()?'That date is in the future.':'';if(er)return $('obE').textContent=er;
+    Object.assign(t,{name:n,width:w,built:b,note:$('obT').value.trim()});if(add){D.things.push(t);if(D.hide&&rings('line').length&&!within(t,rings(...BORDER)))D.hide=false}save();draw();thingSheet(t)}}
+function thingSheet(t){sheet('<h1>'+esc(t.name)+'</h1><p class="soft">'+(t.name!==THINGS[t.kind][0]&&t.kind!=='other'?THINGS[t.kind][0]+', ':'')+t.width+' ft wide'+(t.built?', built '+nice(t.built):'')+'</p>'+(t.note?'<p>'+esc(t.note)+'</p>':'')+'<div class="acts"><button data-a="ed">Edit</button><button data-a="mv">Move</button><button data-a="rm" class="danger">Remove</button></div>',
+  {ed:()=>thingForm(t),mv:()=>{map.setView([t.lat,t.lon],Math.max(map.getZoom(),20),{animate:false});setMode('Slide the map to where '+t.name+' should be.',[['Cancel',endMode],['Put it here',()=>{[t.lat,t.lon]=mid();save();endMode();toast('Moved')},'go']])},
+   rm:()=>sure('Remove '+t.name+'?','Your plants are not affected.','Remove',()=>{D.things=D.things.filter(x=>x!==t);save();draw();shut()},()=>thingSheet(t))})}
+/* A swale only works if it is level, so follow the ground heights at one elevation */
+function swaleStart(){sheet('<h1>Swale</h1><p>A swale is a shallow ditch that runs level across a slope, so rain soaks in instead of running off.</p><div class="acts"><button data-a="find" class="go">Find a level line for me</button></div><p class="small soft">For a new one. Uses the ground heights for your property.</p><div class="acts"><button data-a="own">Trace one I already have</button></div>',{own:()=>trace('swale'),find:levelLine});getGround()}
+function levelLine(){let len=60,pts=null;const P=Shade.plane(D.home);
+  const paint=()=>{gDraft.clearLayers();const G=ground();pts=null;const go=modeBtns.lastChild;if(!G){go.disabled=true;const g=GR.get(D);return tell(g&&g.msg?g.msg+' You can still trace a swale yourself.':'Getting the ground heights…')}
+    const [x,y]=P.to(...mid()),q=Ground.level(G,x,y,len*FT);go.disabled=!q;if(!q)return tell(G.has(x,y,5)?'Too flat here to tell which way is level. Slide to more of a slope.':'This is past the area with ground heights.');
+    pts=q.map(p=>P.from(p[0],p[1]));L.polyline(pts,{smoothFactor:0,color:'#ff6a1f',weight:5,interactive:false}).addTo(gDraft);const n=Math.round(pts.reduce((t,p,i)=>i?t+feet(pts[i-1],p):0,0));tell('Slide to where the swale should run. This level line is '+n+' ft long'+(n<len-4?', as far as it could follow':'')+'.')};
+  const stop=()=>{map.off('move',paint);endMode()};if(map.getZoom()<19.5)map.setZoom(19.5,{animate:false});
+  setMode('Slide to where the swale should run.',[['Cancel',stop],['Shorter',()=>{len=Math.max(10,len-10);paint()}],['Longer',()=>{len=Math.min(600,len+10);paint()}],['Put it here',()=>{if(!pts)return;const s={id:C.uid(),type:'swale',round:false,height:0,pts};D.shapes.push(s);stop();save();if(D.hide&&hiding()&&!within({lat:pts[0][0],lon:pts[0][1]},rings(...BORDER))){D.hide=false;save()}draw();shapeSheet(s)},'go']]);redo=paint;map.on('move',paint);paint();getGround(true)}
+/* What the card says about a swale or rain garden */
+function landNote(s){let h='';const P=Shade.plane(D.home);
+  if(s.type==='swale'){const G=ground(),a=G&&Ground.along(G,s.pts.map(p=>P.to(p[0],p[1])));
+    if(a){const inch=Math.round(a.diff/.0254),big=inch>6,w=Ground.way((Math.atan2(a.lo.x-a.hi.x,a.lo.y-a.hi.y)*180/Math.PI+360)%360);h+='<p>'+(big?'<b>Not level.</b> It drops about '+(inch<24?inch+' inches':(inch/12).toFixed(1)+' ft')+', low toward the '+w+'. Water would collect at that end.':'<b>Close to level</b> on the height map.')+'</p>'}
+    else h+='<p class="soft">Ground heights are not available for this line, so the app cannot check whether it is level.</p>';
+    h+='<p class="small soft">The height map can be off by several inches. Before digging, stake the line with a level, and call 811 to have buried lines marked.</p>'}
+  if(s.type==='swale'||s.type==='rgarden'){const q=ring(s).map(p=>P.to(p[0],p[1])),n=q.length,seg=(p,a,b)=>{const u=b[0]-a[0],v=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*u+(p[1]-a[1])*v)/(u*u+v*v||1)));return Math.hypot(p[0]-a[0]-t*u,p[1]-a[1]-t*v)};let d=1e9;
+    for(const b of D.shapes)if(b.type==='house'){const r=b.pts.map(p=>P.to(p[0],p[1]));for(let i=0;i<(SHAPES[s.type][1]?n:n-1);i++)for(let j=0;j<r.length;j++){const A=q[i],B=q[(i+1)%n],E=r[j],F=r[(j+1)%r.length];d=Math.min(d,seg(A,E,F),seg(B,E,F),seg(E,A,B),seg(F,A,B))}if(q.some(p=>C.inside(p,r)))d=0}
+    if(d<10*FT)h+='<p><b>This is within 10 feet of a building.</b> Water soaking in that close can reach the foundation.</p>'}
+  return h}
+/* ---------- rain barrels ---------- */
+const gal=n=>Math.round(n>=1000?n/50:n>=100?n/5:n)*(n>=1000?50:n>=100?5:1),commas=n=>gal(n).toLocaleString('en-US');
+/* A downspout usually drains about half of one building, so start there */
+function roofGuess(at){const P=Shade.plane(D.home),[x,y]=P.to(at[0],at[1]);let best=null,bd=1e9;for(const s of D.shapes)if(s.type==='house'||s.type==='green')for(const q of s.pts){const a=P.to(q[0],q[1]),d=Math.hypot(a[0]-x,a[1]-y);if(d<bd){bd=d;best=s}}
+  return best?{area:Math.max(10,Math.round(C.span(best.pts).area/2/10)*10),whole:Math.round(C.span(best.pts).area/10)*10,name:best.type==='green'?'greenhouse':'building'}:null}
+function barrelAdd(){setMode('Slide the map until the crosshair is on the barrel.',[['Cancel',endMode],['Put it here',()=>{const at=mid(),g=roofGuess(at);endMode();barrelForm({id:C.uid(),lat:at[0],lon:at[1],gal:55,area:g?g.area:300,level:null},true)},'go']])}
+function barrelForm(b,add){const g=roofGuess([b.lat,b.lon]);
+  sheet('<form novalidate><h1>Rain barrel</h1><label for="bG">Size in gallons</label><input id="bG" type="number" inputmode="decimal" min="1" max="20000" value="'+b.gal+'"><p class="small soft">For barrels linked together, enter the total.</p><label for="bA">Roof that drains into it, in square feet</label><input id="bA" type="number" inputmode="decimal" min="1" max="50000" value="'+b.area+'"><p class="small soft">'+(g?'The nearest '+g.name+' covers about '+g.whole.toLocaleString('en-US')+' square feet. One downspout usually drains a quarter to a half of that.':'Trace your house and the app can suggest this for you.')+'</p><p class="err" id="bE" role="alert"></p><div class="acts"><button type="button" data-a="no">Cancel</button><button class="go">Save</button></div></form>',{no:()=>add?shut():barrelSheet(b)});
+  $('sheet').querySelector('form').onsubmit=e=>{e.preventDefault();const n=parseFloat($('bG').value),a=parseFloat($('bA').value);if(!(n>=1&&n<=20000))return $('bE').textContent='Size should be between 1 and 20,000 gallons.';if(!(a>=1&&a<=50000))return $('bE').textContent='Roof area should be between 1 and 50,000 square feet.';
+    b.gal=n;b.area=a;if(add){D.barrels.push(b);if(D.hide&&rings('line').length&&!within(b,rings(...BORDER)))D.hide=false}save();draw();barrelSheet(b)}}
+function barrelSheet(b){const c=C.barrel(b,D.rain),set=n=>{b.level={date:today(),gal:n};save();barrelSheet(b)};
+  sheet('<h1>Rain barrel</h1><p class="soft">'+commas(b.gal)+' gallons, fed by about '+b.area.toLocaleString('en-US')+' square feet of roof</p>'+
+  (c.now===null?'<p>Tap one of these and the app will track about how much is in it from the rain.</p>':'<p>Probably about <b>'+commas(c.now)+' of '+commas(b.gal)+' gallons</b> in it now.</p><div class="gauge"><i style="width:'+Math.round(c.now/b.gal*100)+'%"></i></div>')+
+  '<div class="acts"><button data-a="mt">It is empty</button><button data-a="half">About half</button><button data-a="full">It is full</button></div>'+
+  '<p>About <b>'+(c.fill<.1?'a tenth of an inch':c.fill.toFixed(1)+(c.fill<1.05&&c.fill>=.95?' inch':' inches'))+' of rain</b> fills it from empty.</p>'+(c.month===null?'':'<p>The last 30 days sent about '+commas(c.month)+' gallons its way'+(c.month>b.gal*1.5?', so a bigger or second barrel would have caught more':'')+'.</p>')+
+  '<p class="small soft">Estimated from your area\'s rain. It does not know when you use water, so tap a level after you do. Snow counts when it falls, not when it melts.</p>'+
+  '<div class="acts"><button data-a="ed">Edit</button><button data-a="mv">Move</button><button data-a="rm" class="danger">Remove</button></div>',
+  {mt:()=>set(0),half:()=>set(b.gal/2),full:()=>set(b.gal),ed:()=>barrelForm(b),mv:()=>{map.setView([b.lat,b.lon],Math.max(map.getZoom(),20),{animate:false});setMode('Slide the map to where the barrel should be.',[['Cancel',endMode],['Put it here',()=>{[b.lat,b.lon]=mid();save();endMode();toast('Moved')},'go']])},
+   rm:()=>sure('Remove this rain barrel?','Nothing else on the map is affected.','Remove',()=>{D.barrels=D.barrels.filter(x=>x!==b);save();draw();shut()},()=>barrelSheet(b))})}
+
+/* Ponds and mounds are roughly oval, so start from one and pull it into shape */
+function ovalStart(type){sheet('<form novalidate><h1>'+SHAPES[type][0]+'</h1><p>Start with an oval about the right size. You can pull it into shape afterwards.</p><div class="two"><div><label for="oL">Length in feet</label><input id="oL" type="number" inputmode="decimal" min="2" max="2000" value="'+OVAL[type][0]+'"></div><div><label for="oW">Width in feet</label><input id="oW" type="number" inputmode="decimal" min="2" max="2000" value="'+OVAL[type][1]+'"></div></div><p class="err" id="oE" role="alert"></p><div class="acts"><button type="button" data-a="own">Trace it myself</button><button class="go">Next</button></div></form>',{own:()=>trace(type)});
+  $('sheet').querySelector('form').onsubmit=e=>{e.preventDefault();const l=parseFloat($('oL').value),w=parseFloat($('oW').value);if(!(l>=2&&l<=2000&&w>=2&&w<=2000))return $('oE').textContent='Length and width should be between 2 and 2,000 feet.';
+    let turn=0;const was=D.view;D.view='photo';const make=()=>C.oval(mid(),l,w,turn-bear()),pre=()=>{gDraft.clearLayers();L.polygon(C.smooth(make()),{smoothFactor:0,color:'#ff6a1f',weight:3,fillColor:STYLE[type].fillColor,fillOpacity:.4,interactive:false}).addTo(gDraft)};
+    const stop=()=>{map.off('move',pre);D.view=was;endMode()};map.fitBounds(C.oval(mid(),Math.max(l,w)*1.5,Math.max(l,w)*1.5,0),{maxZoom:21,animate:false});
+    setMode('Slide the map until the oval sits where it belongs.',[['Cancel',stop],['Turn it',()=>{turn=(turn+22.5)%180;pre()}],['Put it here',()=>{const s={id:C.uid(),type,round:true,pts:make()};D.shapes.push(s);stop();save();editShape(s,true)},'go']]);map.on('move',pre);pre()}}
+const feet=(a,b)=>map.distance(a,b)/FT;
+function size(s){if(s.type==='pond'||s.type==='pool'||s.round){const d=C.span(ring(s)),n=s.pts.length===4&&!s.round;if(!n)return'About '+Math.round(d.len)+' by '+Math.round(d.wid)+' ft, '+Math.round(d.area).toLocaleString('en-US')+' square feet'}
+  const n=s.pts.length,e=s.pts.map((p,i)=>i<n-1||SHAPES[s.type][1]?feet(p,s.pts[(i+1)%n]):0);
+  return SHAPES[s.type][1]&&n===4?Math.round((e[0]+e[2])/2)+' by '+Math.round((e[1]+e[3])/2)+' ft':Math.round(e.reduce((x,y)=>x+y,0))+' ft '+(SHAPES[s.type][1]?'around':'long')}
+function shapeSheet(s){const edge=BORDER.includes(s.type),same=edge?[]:Object.keys(SHAPES).filter(k=>SHAPES[k][1]===SHAPES[s.type][1]&&!BORDER.includes(k));
+  sheet('<h1>'+SHAPES[s.type][0]+'</h1><p class="soft">'+size(s)+'</p>'+(same.length>1?'<label for="kT">What it is</label><select id="kT">'+same.map(k=>'<option value="'+k+'"'+(k===s.type?' selected':'')+'>'+SHAPES[k][0]+'</option>').join('')+'</select>':'')+landNote(s)+(s.type==='green'?'<p>Plants inside are not counted as getting rain, and the glass is treated as letting about 70% of the sun through.</p>':'')+(s.type==='house'||s.type==='green'?'<p class="soft">An inch of rain runs about '+gal(C.shed(C.span(s.pts).area,1))+' gallons off this roof.</p>':'')+(['house','fence','green'].includes(s.type)?'<label for="sH">Height in feet</label><input id="sH" type="number" inputmode="decimal" min="1" max="300" value="'+Shade.wall(s)+'"><p class="small soft">Used for shade.'+(s.height?'':' This is a guess until you change it.')+'</p>':'')+(CURVY.includes(s.type)?'<label class="row"><span><b>Curved edges</b></span><input type="checkbox" id="sR"'+(s.round?' checked':'')+'></label>':'')+(edge&&rings('line').length?hideRow():'')+(s.type==='line'&&!rings('outer').length?'<div class="acts"><button data-a="shade">Add a shade tree border</button></div>':'')+
+  '<div class="acts"><button data-a="rm" class="danger">Remove</button><button data-a="ed" class="go">Edit shape</button></div>',
+  {shade:shadeBorder,ed:()=>editShape(s),rm:()=>sure('Remove this '+SHAPES[s.type][0].toLowerCase()+'?','Your plants are not affected.','Remove',()=>{D.shapes=D.shapes.filter(x=>x!==s);save();draw();shut()},()=>shapeSheet(s))});
+  if($('sR'))$('sR').onchange=()=>{s.round=$('sR').checked;save();draw();shapeSheet(s)};
+  wireHide();const kind=$('sheet').querySelector('#kT');if($('sH'))$('sH').onchange=()=>{const v=parseFloat($('sH').value);if(v>=1&&v<=300){s.height=v;save();draw();toast('Height saved')}else{$('sH').value=Shade.wall(s);toast('Height should be between 1 and 300 feet.')}};
+  if(kind)kind.onchange=()=>{s.type=kind.value;s.height=0;s.round=!!OVAL[s.type]||(s.round&&CURVY.includes(s.type));save();draw();shapeSheet(s)}}
+/* Corners are big handles. Small plus handles on each side add a corner. The arrows handle moves it all. */
+function editShape(s,fresh){
+  const round=!!s.round,W=round?'point':'corner',closed=SHAPES[s.type][1],min=closed?3:2,view=D.view,orig=JSON.stringify(s.pts),undo=[];let pts=JSON.parse(orig),sel=-1,line;
+  shut();editing=s;D.view='photo';map.fitBounds(pts,{padding:[60,60],maxZoom:23.5,animate:false});
+  const keep=()=>undo.push(JSON.stringify(pts)),path=()=>{const q=round?C.smooth(pts):pts;return closed?q.concat([q[0]]):q};
+  const icon=(c,h,n)=>L.divIcon({className:'pin',iconSize:[n,n],html:'<i class="'+c+'">'+h+'</i>'});
+  const handle=(at,c,h,n,z,name,start,move,tap)=>{const m=L.marker(at,{draggable:true,autoPan:false,zIndexOffset:z,title:name,alt:name,icon:icon(c,h,n)}).addTo(gDraft);
+    m.on('dragstart',start);m.on('drag',()=>{const q=m.getLatLng();move([q.lat,q.lng]);line.setLatLngs(path())});m.on('dragend',paint);if(tap)m.on('click',tap);return m};
+  const paint=()=>{gDraft.clearLayers();line=L.polyline(path(),{smoothFactor:0,color:'#ff6a1f',weight:3,interactive:false}).addTo(gDraft);
+    const P=pts.map(p=>map.latLngToContainerPoint(p)),n=pts.length;
+    if(closed){const b=L.latLngBounds(pts).getCenter();let from,base;handle(b,'hmove','✥',48,0,'Move the whole shape',()=>{keep();base=pts;from=[b.lat,b.lng]},q=>{pts=base.map(p=>[p[0]+q[0]-from[0],p[1]+q[1]-from[1]])})}
+    for(let i=0;i<(closed?n:n-1);i++){const j=(i+1)%n;if(P[i].distanceTo(P[j])<84)continue;const at=round?C.smooth(pts)[i*8+4]:[(pts[i][0]+pts[j][0])/2,(pts[i][1]+pts[j][1])/2];
+      const insert=()=>{keep();pts=pts.slice();pts.splice(i+1,0,at);sel=i+1};
+      handle(at,'hadd',round?'+':'+<em>'+Math.round(feet(pts[i],pts[j]))+' ft</em>',40,100,'Add a '+W+' here',insert,q=>{pts[i+1]=q},()=>{insert();paint()})}
+    pts.forEach((p,i)=>handle(p,'hcor'+(i===sel?' on':''),'',48,i===sel?400:200,'Corner '+(i+1),()=>{keep();sel=i},q=>{pts[i]=q},()=>{sel=sel===i?-1:i;paint()}));
+    bs[1].disabled=!undo.length;bs[2].disabled=sel<0||pts.length<=min};
+  const stop=()=>{map.off('zoomend',paint);editing=null;D.view=view;endMode()};
+  setMode('Drag a '+W+' to move it. Tap + to add one'+(round?' (zoom in if you do not see any)':'')+'. Tap a '+W+' to pick it for deleting.',[
+    ['Cancel',()=>{if(fresh)D.shapes=D.shapes.filter(x=>x!==s);stop();if(fresh)save()}],['Undo',()=>{pts=JSON.parse(undo.pop());sel=-1;paint()}],['Delete '+W,()=>{keep();pts=pts.filter((_,i)=>i!==sel);sel=-1;paint()}]].concat(
+    closed&&!round?[['Square up',()=>{const q=C.square(pts);if(!q)return toast('This shape is too far from square corners. Straighten it a little first.');keep();pts=q;sel=-1;paint()}]]:[],
+    [['Done',()=>{s.pts=pts;stop();save();if(BORDER.includes(s.type)||s.type==='pond'||s.type==='pool'||PERMA.includes(s.type))shapeSheet(s)},'go']]));
+  $('cross').hidden=true;const bs=[...modeBtns.children];map.on('zoomend',paint);paint()}
+function trace(type){const round=!!OVAL[type],W=round?'point':'corner',pts=[],closed=SHAPES[type][1],min=closed?3:2;D.view='photo';
+  const pre=()=>{gDraft.clearLayers();let all=pts.concat([mid()]);if(round&&all.length>2)all=C.smooth(all);L.polyline(closed&&all.length>2?all.concat([all[0]]):all,{smoothFactor:0,color:'#ff6a1f',weight:3,interactive:false}).addTo(gDraft);pts.forEach(p=>L.circleMarker(p,{radius:5,color:'#fff',fillColor:'#c2410c',fillOpacity:1,weight:2,interactive:false}).addTo(gDraft))};
+  const stop=()=>{map.off('move',pre);endMode()};
+  const step=()=>{setMode(SHAPES[type][0]+': '+(pts.length?pts.length+' '+W+(pts.length===1?'':'s')+' marked. '+(round?'Slide along the edge to the next one.':'Slide to the next one.'):round?'put the crosshair anywhere on the edge.':'put the crosshair on the first corner.'),
+    [[pts.length?'Undo':'Cancel',()=>{if(pts.length){pts.pop();step()}else stop()}],['Mark '+W,()=>{pts.push(mid());step()},pts.length<min?'go':'']].concat(pts.length>=min?[['Done',()=>{const s={id:C.uid(),type,round,pts:pts.slice()};D.shapes.push(s);D.view='clean';stop();save();editShape(s)},'go']]:[]));pre()};
+  map.on('move',pre);const z=BORDER.includes(type)?18.5:20;if(map.getZoom()<z)map.setZoom(z,{animate:false});step()}
+
+/* ---------- setting the property ---------- */
+function setup(){sheet('<form novalidate><h1>Find your property</h1><label for="aQ">Address</label><input id="aQ" autocomplete="street-address" enterkeyhint="search" placeholder="123 Main St, Baltimore, MD"><p class="small soft">If the address is not found, press and hold on your house in Google Maps, copy the two numbers it shows, and paste them here.</p><p class="err" id="aE" role="alert"></p><div class="acts"><button class="go">Search</button></div></form><div id="aR"></div>');
+  $('sheet').querySelector('form').onsubmit=async e=>{e.preventDefault();const q=$('aQ').value.trim(),err=$('aE'),out=$('aR');err.textContent='';out.innerHTML='';if(!q)return err.textContent='Type an address first.';
+    const m=q.match(/^\(?\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*\)?$/);if(m&&Math.abs(m[1])<=85&&Math.abs(m[2])<=180)return aim(+m[1],+m[2]);
+    const b=$('sheet').querySelector('form .go');b.disabled=true;b.textContent='Searching…';
+    try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q='+encodeURIComponent(q));if(!r.ok)throw 0;const a=await r.json();if(!out.isConnected)return;
+      if(!a.length)err.textContent='No match. Try without the unit number, or paste the numbers from Google Maps.';
+      out.innerHTML=a.map((x,i)=>'<button class="row" data-a="pick" data-i="'+i+'"><span>'+esc(x.display_name)+'</span></button>').join('')+(a.length?'<p class="small soft">Address search © OpenStreetMap contributors</p>':'');
+      on({pick:k=>{const x=a[+k.dataset.i];const b=x.display_name.split(', ');aim(+x.lat,+x.lon,/Maryland/.test(x.display_name),/^\d+\w?$/.test(b[0])&&b[1]?b[0]+' '+b[1]:b[0])}})
+    }catch(_){err.textContent='The address search did not answer. Check your signal and try again.'}
+    b.disabled=false;b.textContent='Search'}}
+function aim(lat,lon,md,name){if(md===undefined)md=lat>37.88&&lat<39.73&&lon>-79.49&&lon<-75.04;
+  const old={view:D.view,photo:D.photo},was=bear(),c=map.getCenter(),z=map.getZoom();D.view='photo';D.photo=md?'md':'esri';map.setBearing(0);map.setView([lat,lon],19,{animate:false});
+  setMode('Turn the photo so your house sits straight, then put the crosshair on the middle of it.',[['Cancel',()=>{Object.assign(D,old);map.setBearing(was);map.setView(c,z,{animate:false});endMode()}],quarter,['This is it',()=>{const h=mid(),turn=bear()%360;
+    const photo=D.photo;Object.assign(D,old);
+    const same=ALL.props.findIndex(p=>!p.sample&&C.dist([p.home.lat,p.home.lon],h)<60);
+    if(same>=0){endMode();goTo(same);return toast('You already have a map here, so it opened '+D.name+'.')}
+    const n=C.clean({app:'plantmap',name:name||'Property '+(ALL.props.filter(p=>!p.sample).length+1),view:'photo',photo,turn,home:{lat:h[0],lon:h[1]},spots:[]});
+    ALL.props=ALL.props.filter(p=>!p.sample);ALL.props.push(n);endMode();goTo(ALL.props.length-1);map.setView(h,19.5,{animate:false});
+    sheet('<h1>Now trace your house</h1><p class="soft">Saved as '+esc(n.name)+'. You can rename it under Properties.</p><p>Mark each corner on the photo. That gives you the clean map with just the house on it.</p><div class="acts"><button data-a="later">Later</button><button class="go" data-a="now">Trace it</button></div>',{later:shut,now:()=>trace('house')})},'go']],true);turned()}
+
+/* ---------- rain ---------- */
+let busy=false,again=false;
+async function rain(){if(busy){again=true;return}busy=true;const who=D;
+  try{const t=today(),R=D.rain;let need=t.slice(0,4)+'-01-01';const m=C.addDays(t,-60);if(m<need)need=m;
+    D.spots.forEach(s=>s.plants.forEach(p=>{if(p.planted&&p.planted<need)need=p.planted}));if(need<'1940-01-01')need='1940-01-01';
+    if(R.from&&need>=R.from&&R.to>=C.addDays(t,-1)&&Date.now()-R.at<216e5){rainMsg='';return}
+    const q='latitude='+D.home.lat.toFixed(2)+'&longitude='+D.home.lon.toFixed(2)+'&daily=precipitation_sum&timezone=auto',got={};let soon='';
+    const get=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status);const j=await r.json();j.daily.time.forEach((d,i)=>{const v=j.daily.precipitation_sum[i];if(typeof v!=='number')return;if(d<t)got[d]=v;else if(v>=6.35&&!soon)soon=d})};
+    await get('https://api.open-meteo.com/v1/forecast?'+q+'&past_days=14&forecast_days=3');
+    /* the archive runs a few days behind, so it goes second and replaces the forecast where it has a reading */
+    for(const [a,b] of C.rainPlan(R,need,t))await get('https://archive-api.open-meteo.com/v1/archive?'+q+'&start_date='+a+'&end_date='+b);
+    Object.assign(R.days,got);const ks=Object.keys(R.days).sort();if(!ks.length)throw 0;
+    R.from=R.from&&R.from<need?R.from:need;R.to=ks[ks.length-1];R.at=Date.now();R.soon=soon;if(D===who)rainMsg='';save();
+  }catch(e){if(D===who)rainMsg=D.rain.from?'Could not update just now.':'Rain records did not load. They will be tried again next time you open the app.'}
+  finally{busy=false;dryBanner();if(D!==who)again=true;if(openSpot&&!$('sheet').hidden){const y=$('sheet').scrollTop;spotSheet(openSpot);$('sheet').scrollTop=y}if(again){again=false;rain()}}}
+
+/* ---------- properties ---------- */
+const amount=(n,w)=>n+' '+w+(n===1?'':'s');
+function goTo(i){D=ALL.props[i];ALL.now=i;rainMsg='';settled=true;redo=null;save();shut();draw();fit();rain();getGround();lookPhotos();sharpen()}
+function props(note){
+  sheet('<h1>Properties</h1>'+(note?'<p>'+esc(note)+'</p>':'')+ALL.props.map((p,i)=>'<div class="prow"><button class="row" data-a="open" data-i="'+i+'"><span><b>'+esc(p.name)+(p===D?' (open now)':'')+'</b><span class="small soft">'+amount(p.spots.length,'plant spot')+', '+amount(p.shapes.length+p.barrels.length+p.things.length,'drawing')+'</span></span></button><button class="plain" data-a="ed" data-i="'+i+'" aria-label="Edit '+esc(p.name)+'">Edit</button></div>').join('')+
+  '<div class="acts"><button class="go" data-a="add">Add a property</button></div>',{open:b=>goTo(+b.dataset.i),ed:b=>propEdit(+b.dataset.i),add:setup})}
+function propEdit(i){const p=ALL.props[i];
+  sheet('<form novalidate><h1>Edit property</h1><label for="pN">Name</label><input id="pN" maxlength="60" autocomplete="off" value="'+esc(p.name)+'"><p class="err" id="pE" role="alert"></p><div class="acts"><button type="button" class="danger" data-a="rm">Remove</button><button class="go">Save</button></div></form>',
+  {rm:()=>sure('Remove '+p.name+'?','This erases its '+amount(p.spots.length,'plant spot')+' with all their history, and its '+amount(p.shapes.length+p.barrels.length+p.things.length,'drawing')+'. Your other properties are not affected.','Remove',()=>{const was=D;ALL.props.splice(i,1);if(!ALL.props.length){ALL.props=[sample()];return goTo(0)}
+    if(was===p)goTo(Math.min(i,ALL.props.length-1));else{ALL.now=ALL.props.indexOf(was);save()}props()},()=>propEdit(i))});
+  $('sheet').querySelector('form').onsubmit=e=>{e.preventDefault();const n=$('pN').value.trim();if(!n)return $('pE').textContent='Give it a name.';p.name=n;save();draw();props()}}
+
+/* ---------- menu, backup, sample ---------- */
+function menu(){sheet('<h1>Menu</h1><button class="row" data-a="draw"><span><b>Draw the property</b><span class="small soft">House, greenhouse, beds, water, rain barrels, borders</span></span></button><button class="row" data-a="perma"><span><b>Permaculture</b><span class="small soft">Swales, mounds, herb spirals, compost and more</span></span></button><button class="row" data-a="find"><span><b>'+(D.sample?'Use my property':'Properties')+'</b>'+(D.sample?'':'<span class="small soft">Switch, add, rename or remove</span>')+'</span></button><button class="row" data-a="sun"><span><b>Sun and shade</b></span></button><button class="row" data-a="dry"><span><b>Dry spells</b><span class="small soft">Alerts for young plants</span></span></button><button class="row" data-a="wet"><span><b>Slope and water</b></span></button><button class="row" data-a="goog"><span><b>See in Google Maps</b><span class="small soft">Opens the spot in the middle of your screen</span></span></button><button class="row" data-a="cmp"><span><b>Compare photos over time</b></span></button><button class="row" data-a="rot"><span><b>Rotate the map</b></span></button><button class="row" data-a="exp"><span><b>Save a backup file</b></span></button><button class="row" data-a="imp"><span><b>Open a backup file</b></span></button><p class="small soft">Your map stays on this phone. Your address goes to OpenStreetMap when you search, and the property location once to find the county. The map area to the photo service, a rounded location to Open-Meteo for rain, and the property area to the US Geological Survey for ground heights.</p><p class="small soft">Plant Map 1.4</p>',
+  {draw:outline,perma,goog:seeGoogle,rot:rotateMode,cmp:compareMode,sun:sunMode,wet:waterMode,dry:drySheet,find:D.sample?setup:()=>props(),exp:()=>{shut();const t=JSON.stringify(ALL,null,1);if(N)N.exportFile(t);else toast('Backups work in the phone app')},imp:()=>{shut();if(N)N.importFile();else toast('Backups work in the phone app')}})}
+window.onImport=t=>{let n;try{n=C.cleanAll(JSON.parse(t))}catch(e){return toast('That file is not a Plant Map backup.')}
+  const go=()=>{ALL=n;goTo(n.now);toast('Backup loaded')};if(D.sample)return go();
+  const names=a=>a.props.map(p=>p.name+' ('+amount(p.spots.length,'spot')+')').join(', ');
+  sheet('<h1>Open this backup?</h1><p>In the backup: '+esc(names(n))+'.</p><p>On this phone: '+esc(names(ALL))+'.</p><p class="soft">Replace erases what is on this phone. Add keeps both.</p><div class="acts"><button data-a="close">Cancel</button><button data-a="both">Add</button><button data-a="yes" class="danger">Replace</button></div>',
+  {yes:()=>{n.dry=ALL.dry;go()},both:()=>{const at=ALL.props.length;ALL.props.push(...n.props.filter(p=>!p.sample));goTo(ALL.props.length>at?at:ALL.now);toast('Backup added')}})};
+window.onToast=toast;
+window.onBack=()=>{if(!$('sheet').hidden){shut();return true}if(mode){const b=modeBtns.querySelector('[data-back]')||modeBtns.firstChild;b.click();return true}return false};
+function sample(){const h=[39.32192,-76.64395],k=Math.cos(h[0]*Math.PI/180),P=(e,n)=>[h[0]+n*FT/111320,h[1]+e*FT/(111320*k)],t=today(),ago=n=>C.addDays(t,-n);
+  const S=(e,n,...pl)=>{const p=P(e,n);return{lat:p[0],lon:p[1],plants:pl}},pl=(name,layer,width,days,x)=>Object.assign({name,layer,width,planted:days?ago(days):'',status:'alive'},x);
+  return C.clean({app:'plantmap',sample:true,view:'clean',photo:'md',home:{lat:h[0],lon:h[1]},
+    shapes:[{type:'line',pts:[P(-85,-95),P(85,-95),P(85,75),P(-85,75)]},{type:'drive',pts:[P(26,-95),P(38,-95),P(38,8),P(26,8)]},{type:'house',pts:[P(-22,-14),P(22,-14),P(22,14),P(4,14),P(4,24),P(-22,24)]},{type:'bed',pts:[P(48,30),P(76,30),P(76,42),P(48,42)]}],
+    spots:[S(-50,45,pl('Asian pear','canopy',18,1390,{source:'local nursery',notes:[{date:ago(240),text:'First real bloom'},{date:ago(120),text:'Picked 12 lb'}]})),S(-54,39,pl('Black currant','shrub',5,980)),S(-44,50,pl('Comfrey','cover',3,980)),S(-52,52,pl('Strawberries','cover',4,600)),
+      S(10,52,pl('Peach','canopy',10,1500,{status:'died',ended:ago(420),notes:[{date:ago(430),text:'Borers in the trunk'}]}),pl('Persimmon','canopy',12,400)),
+      S(58,-30,pl('Old white oak','canopy',46,0,{height:65})),S(52,-20,pl('Pawpaw','canopy',10,800)),S(66,-42,pl('Wild ginger','cover',5,500)),S(-60,-40,pl('Hazelnut','shrub',9,1100)),S(-46,-52,pl('Blueberry','shrub',4,700,{status:'died',ended:ago(150),notes:[{date:ago(150),text:'Dried out in the summer'}]}))]})}
+
+$('vClean').onclick=()=>{D.view='clean';save();draw()};$('vPhoto').onclick=()=>{D.view='photo';save();draw()};
+$('bMenu').onclick=menu;$('bNorth').onclick=rotateMode;$('bSun').onclick=sunMode;$('bWater').onclick=waterMode;$('dryB').onclick=drySheet;$('bHome').onclick=fit;$('bProp').onclick=()=>props();$('bMine').onclick=setup;$('bAdd').onclick=addPlant;$('bList').onclick=list;$('bLayers').onclick=layers;
+ALL=load()||{app:'plantmap-all',v:2,now:0,props:[sample()],dry:C.dryRules()};D=ALL.props[ALL.now];fit();draw();rain();getGround();lookPhotos();planDry();
+if(ALL.split){ALL.split=false;save();props('This map had plants or drawings from more than one place. Each place now has its own map and plant list. Tap Edit to rename or remove one.')}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)rain()});

@@ -1,0 +1,113 @@
+/* Pure logic: dates, rain sums, data checks. No screen code, so it can be tested alone. */
+(function(root){
+'use strict';
+const DAY=/^\d{4}-\d{2}-\d{2}$/;
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const parse=s=>{const a=s.split('-').map(Number);return new Date(a[0],a[1]-1,a[2],12)};
+const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return iso(d)};
+const diff=(a,b)=>Math.round((parse(b)-parse(a))/864e5);
+const validDay=s=>typeof s==='string'&&DAY.test(s)&&iso(parse(s))===s;
+/* total between two dates, inclusive; known = days that have a reading */
+function sum(days,from,to){let mm=0,known=0,total=0;for(let d=from;d<=to;d=addDays(d,1)){total++;if(typeof days[d]==='number'){mm+=days[d];known++}}return{inches:mm/25.4,known,total}}
+/* days since the last day with at least min inches; null if none on record */
+function sinceSoak(days,upto,min){for(let i=0,d=upto;i<400;i++,d=addDays(d,-1)){if(typeof days[d]!=='number')continue;if(days[d]/25.4>=min)return{date:d}}return null}
+const num=(v,lo,hi)=>typeof v==='number'&&isFinite(v)&&v>=lo&&v<=hi;
+const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
+const okPt=p=>Array.isArray(p)&&num(p[0],-85,85)&&num(p[1],-180,180);
+let seq=0;const uid=()=>Date.now().toString(36)+(seq++).toString(36)+Math.random().toString(36).slice(2,6);
+/* Rebuilds saved or imported data from known fields only. Throws if it is not a plant map. */
+function clean(o){
+  if(!o||o.app!=='plantmap'||!Array.isArray(o.spots)||!o.home||!okPt([o.home.lat,o.home.lon]))throw new Error('Not a Plant Map backup');
+  const L=['canopy','shrub','cover'],S=['alive','died','replaced'],T=['house','drive','fence','bed','line','outer','pool','pond','green','swale','berm','hugel','rgarden','zone'],K=['spiral','keyhole','compost','coop','hive','tap','other'];
+  const r=o.rain&&typeof o.rain==='object'?o.rain:{},days={};
+  for(const k in (r.days||{}))if(validDay(k)&&num(r.days[k],0,3000))days[k]=r.days[k];
+  return{app:'plantmap',v:1,name:str(o.name,60).trim(),hide:o.hide===true,sample:o.sample===true,view:o.view==='photo'?'photo':'clean',photo:/^(md|esri|md3|md57|doq|six[0-4]|naip20\d\d|wb\d{1,6})$/.test(o.photo)?o.photo:'esri',turn:num(o.turn,0,360)?o.turn%360:0,
+    home:{lat:o.home.lat,lon:o.home.lon},
+    shapes:(Array.isArray(o.shapes)?o.shapes:[]).filter(s=>s&&T.includes(s.type)&&Array.isArray(s.pts)&&s.pts.length>1&&s.pts.every(okPt)).map(s=>({id:uid(),type:s.type,round:s.round===true&&['pool','pond','bed','hugel','rgarden','zone'].includes(s.type),height:num(s.height,1,300)?s.height:0,pts:s.pts.map(p=>[p[0],p[1]])})),
+    spots:o.spots.filter(s=>s&&okPt([s.lat,s.lon])&&Array.isArray(s.plants)&&s.plants.length).map(s=>({id:uid(),lat:s.lat,lon:s.lon,plants:s.plants.map(p=>{p=p||{};return{
+      name:str(p.name,80)||'Unnamed plant',layer:L.includes(p.layer)?p.layer:'shrub',width:num(p.width,.5,150)?p.width:4,height:num(p.height,.5,300)?p.height:0,evergreen:p.evergreen===true,watered:validDay(p.watered)?p.watered:'',
+      planted:validDay(p.planted)?p.planted:'',source:str(p.source,120),status:S.includes(p.status)?p.status:'alive',ended:validDay(p.ended)?p.ended:'',
+      notes:(Array.isArray(p.notes)?p.notes:[]).filter(n=>n&&validDay(n.date)).map(n=>({date:n.date,text:str(n.text,1000)}))}})})),
+    things:(Array.isArray(o.things)?o.things:[]).filter(t=>t&&okPt([t.lat,t.lon])).map(t=>({id:uid(),kind:K.includes(t.kind)?t.kind:'other',lat:t.lat,lon:t.lon,name:str(t.name,80)||'Unnamed',width:num(t.width,.5,200)?t.width:4,built:validDay(t.built)?t.built:'',note:str(t.note,1000)})),
+    barrels:(Array.isArray(o.barrels)?o.barrels:[]).filter(b=>b&&okPt([b.lat,b.lon])).map(b=>({id:uid(),lat:b.lat,lon:b.lon,gal:num(b.gal,1,20000)?b.gal:55,area:num(b.area,1,50000)?b.area:300,level:b.level&&validDay(b.level.date)&&num(b.level.gal,0,20000)?{date:b.level.date,gal:b.level.gal}:null})),
+    rain:validDay(r.from)&&validDay(r.to)?{from:r.from,to:r.to,at:num(r.at,0,1e14)?r.at:0,days,soon:validDay(r.soon)?r.soon:''}:{from:'',to:'',at:0,days:{}}};
+}
+/* All properties. Also reads the old one-map format, where changing the address could leave
+   plants from two places in one list: anything more than 600 m from the house becomes its own property. */
+const dist=(a,b)=>Math.hypot((a[0]-b[0])*111320,(a[1]-b[1])*111320*Math.cos(a[0]*Math.PI/180));
+const DRY={on:false,limit:10,years:2};
+function dryRules(o){o=o&&typeof o==='object'?o:{};return{on:o.on===true,limit:[7,10,14,21].includes(o.limit)?o.limit:DRY.limit,years:[1,2,3,99].includes(o.years)?o.years:DRY.years}}
+function cleanAll(o){const a=cleanProps(o);a.dry=dryRules(o&&o.dry);return a}
+const season=(day,lat)=>{const m=+day.slice(5,7);return lat>=0?m>=4&&m<=10:m>=10||m<=4};
+const plusYears=(day,n)=>{const d=parse(day);d.setFullYear(d.getFullYear()+n);return iso(d)};
+/* Plants young enough to need watching: when their dry count starts and when watching ends */
+/* Rain does not reach a plant in a greenhouse */
+const roofed=(D,s)=>D.shapes.some(g=>g.type==='green'&&inside([s.lat,s.lon],g.pts));
+function young(D,rules,today){const out=[];for(const s of D.spots){const p=s.plants[s.plants.length-1];if(p.status!=='alive')continue;if(!p.planted&&rules.years!==99)continue;const until=rules.years===99?'':plusYears(p.planted,rules.years);if(until&&today>until)continue;
+    out.push({id:s.id,name:p.name,since:[p.planted,p.watered,'1940-01-01'].sort().pop(),until,roof:roofed(D,s),watered:p.watered})}
+  return out.filter(p=>!p.roof||p.watered)}
+/* Which of them have gone too long. Null when the season, the data or a coming rain says to stay quiet. */
+function dry(D,rules,today){const R=D.rain;if(D.sample||!season(today,D.home.lat)||!R.from||diff(R.to,today)>4)return null;const k=sinceSoak(R.days,R.to,.25),soak=k?k.date:R.from;
+  const list=young(D,rules,today).map(p=>Object.assign(p,{n:diff(p.roof||p.since>soak?p.since:soak,today)})).filter(p=>p.n>=rules.limit).sort((a,b)=>b.n-a.n);const open=list.filter(p=>!p.roof);return list.length?{list,indoor:!open.length,days:(open[0]||list[0]).n,soon:R.soon&&R.soon>=today?R.soon:''}:null}
+/* Gallons a roof sheds: 0.623 a square foot for each inch, less a tenth for splash and gutters */
+const shed=(area,inches)=>area*inches*.5607;
+/* What is probably in a barrel, from the last time its level was set and the rain since */
+function barrel(b,R){const out={fill:b.gal/shed(b.area,1),now:null,month:null};if(!R.from)return out;out.month=shed(b.area,sum(R.days,addDays(R.to,-29),R.to).inches);
+  if(b.level){let g=Math.min(b.gal,b.level.gal);for(let d=addDays(b.level.date,1);d<=R.to;d=addDays(d,1))if(typeof R.days[d]==='number')g=Math.min(b.gal,g+shed(b.area,R.days[d]/25.4));out.now=g}return out}
+function cleanProps(o){
+  if(o&&o.app==='plantmap-all'&&Array.isArray(o.props)&&o.props.length){const props=o.props.map(clean);props.forEach((p,i)=>p.name=p.name||'Property '+(i+1));return{app:'plantmap-all',v:2,now:Number.isInteger(o.now)&&o.now>=0&&o.now<props.length?o.now:0,props,split:false}}
+  const m=clean(o),FAR=600,home=[m.home.lat,m.home.lon],mine={shapes:[],spots:[]},rest=[];
+  if(m.sample)return{app:'plantmap-all',v:2,now:0,props:[m],split:false};
+  for(const k of ['shapes','spots'])for(const x of m[k]){const at=k==='spots'?[x.lat,x.lon]:x.pts[0];if(dist(home,at)<FAR){mine[k].push(x);continue}
+    let g=rest.find(g=>g.pins.some(q=>dist(q,at)<FAR));if(!g)rest.push(g={pins:[],shapes:[],spots:[]});g.pins.push(at);g[k].push(x)}
+  const props=[Object.assign(m,mine,{name:m.name||'My property'})];
+  rest.forEach((g,i)=>{const h=(g.shapes.find(s=>s.type==='house')||g.shapes[0]||{pts:[g.pins[0]]}).pts,n=h.length;
+    props.push(clean({app:'plantmap',name:'Other place'+(rest.length>1?' '+(i+1):''),photo:m.photo,view:m.view,home:{lat:h.reduce((a,p)=>a+p[0],0)/n,lon:h.reduce((a,p)=>a+p[1],0)/n},shapes:g.shapes,spots:g.spots}))});
+  return{app:'plantmap-all',v:2,now:0,props,split:rest.length>0}}
+/* What to download so the record covers need..yesterday */
+function rainPlan(r,need,today){const y=addDays(today,-1);if(need>y)need=y;
+  if(!r.from)return[[need,y]];
+  const out=[];if(need<r.from)out.push([need,addDays(r.from,-1)]);
+  let tail=addDays(r.to<y?r.to:y,-14);if(tail<r.from)tail=r.from;out.push([tail,y]);return out}
+/* How far the sides lean from level, in radians, -45 to 45 degrees. Long sides count more. */
+function tilt(q){let sx=0,sy=0;q.forEach((a,i)=>{const b=q[(i+1)%q.length],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy),t=4*Math.atan2(dy,dx);sx+=l*Math.cos(t);sy+=l*Math.sin(t)});return Math.atan2(sy,sx)/4}
+const flat=pts=>{const k=Math.cos(pts[0][0]*Math.PI/180);return pts.map(p=>[(p[1]-pts[0][1])*k*111320,(p[0]-pts[0][0])*111320])};
+/* Map rotation nearest to now that puts the shape square on the screen */
+function level(pts,now){const t=tilt(flat(pts))*180/Math.PI;return(((t+90*Math.round((now-t)/90))%360)+360)%360}
+/* Snap an almost-square outline to right angles. Returns null when it is not close to square. */
+function square(pts){
+  const la=pts[0][0],lo=pts[0][1],kx=111320*Math.cos(la*Math.PI/180),ky=111320;let q=pts.map(p=>[(p[1]-lo)*kx,(p[0]-la)*ky]);
+  const th=tilt(q),c=Math.cos(th),s=Math.sin(th);q=q.map(p=>[p[0]*c+p[1]*s,-p[0]*s+p[1]*c]);
+  /* each side becomes flat (0) or upright (1); neighbours of the same kind join into one side */
+  let runs=[];for(let i=0;i<q.length;i++){const a=q[i],b=q[(i+1)%q.length],dx=Math.abs(b[0]-a[0]),dy=Math.abs(b[1]-a[1]),l=Math.hypot(dx,dy);if(l<.05)continue;
+    const k=dy>dx?1:0;if(Math.min(dx,dy)/l>.5)return null;const v=k?(a[0]+b[0])/2:(a[1]+b[1])/2,e=runs[runs.length-1];
+    if(e&&e.k===k){e.v=(e.v*e.l+v*l)/(e.l+l);e.l+=l}else runs.push({k,v,l})}
+  if(runs.length>1&&runs[0].k===runs[runs.length-1].k){const e=runs.pop(),f=runs[0];f.v=(f.v*f.l+e.v*e.l)/(f.l+e.l);f.l+=e.l}
+  if(runs.length<4||runs.length%2)return null;
+  return runs.map((r,i)=>{const p=runs[(i+runs.length-1)%runs.length],x=r.k?r.v:p.v,y=r.k?p.v:r.v;return[la+(x*s+y*c)/ky,lo+(x*c-y*s)/kx]})}
+/* A smooth closed curve through the points, 8 steps between each pair */
+function smooth(p){const n=p.length,o=[];if(n<3)return p;for(let i=0;i<n;i++){const a=p[(i+n-1)%n],b=p[i],c=p[(i+1)%n],d=p[(i+2)%n];
+  for(let k=0;k<8;k++){const t=k/8,u=t*t,v=u*t;o.push([0,1].map(q=>.5*(2*b[q]+(c[q]-a[q])*t+(2*a[q]-5*b[q]+4*c[q]-d[q])*u+(3*b[q]-a[q]-3*c[q]+d[q])*v)))}}return o}
+/* Eight points around an oval; turn is degrees clockwise from east-west */
+function oval(at,len,wid,turn){const k=111320*Math.cos(at[0]*Math.PI/180),r=turn*Math.PI/180,o=[];for(let i=0;i<8;i++){const t=i*Math.PI/4,x=len*.1524*Math.cos(t),y=wid*.1524*Math.sin(t);o.push([at[0]+(y*Math.cos(r)-x*Math.sin(r))/111320,at[1]+(x*Math.cos(r)+y*Math.sin(r))/k])}return o}
+/* Longest way across, the width square to it, and the area, in feet */
+function span(pts){const q=flat(pts);let best=[0,1,0];for(const a of q)for(const b of q){const x=b[0]-a[0],y=b[1]-a[1],l=Math.hypot(x,y);if(l>best[2])best=[x/l,y/l,l]}
+  const w=q.map(p=>p[0]*-best[1]+p[1]*best[0]),area=Math.abs(q.reduce((s,a,i)=>{const b=q[(i+1)%q.length];return s+a[0]*b[1]-b[0]*a[1]},0)/2);return{len:best[2]/.3048,wid:(Math.max(...w)-Math.min(...w))/.3048,area:area/.3048/.3048}}
+/* Is a point inside an outline? */
+function inside(pt,ring){let r=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[0]>pt[0])!==(b[0]>pt[0])&&pt[1]<(b[1]-a[1])*(pt[0]-a[0])/(b[0]-a[0])+a[1])r=!r}return r}
+/* Push an outline outward by some feet. Falls back to wrapping the whole shape when notches would tangle. */
+function grow(pts,ft){
+  const la=pts[0][0],lo=pts[0][1],k=111320*Math.cos(la*Math.PI/180),d=ft*.3048,cross=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  let q=flat(pts).filter((p,i,a)=>{const b=a[(i+1)%a.length];return Math.hypot(p[0]-b[0],p[1]-b[1])>.05});
+  const area=r=>r.reduce((s,a,i)=>{const b=r[(i+1)%r.length];return s+a[0]*b[1]-b[0]*a[1]},0)/2;if(q.length<3||Math.abs(area(q))<1)return null;if(area(q)<0)q.reverse();
+  const push=r=>{const n=r.length,o=[];for(let i=0;i<n;i++){const a=r[(i+n-1)%n],p=r[i],b=r[(i+1)%n],u=[p[0]-a[0],p[1]-a[1]],v=[b[0]-p[0],b[1]-p[1]],lu=Math.hypot(...u),lv=Math.hypot(...v);
+    const m=[u[1]/lu,-u[0]/lu],w=[v[1]/lv,-v[0]/lv],c=1+m[0]*w[0]+m[1]*w[1],turn=cross(a,p,b);
+    if(turn>0&&c<.5)o.push([p[0]+(m[0]+u[0]/lu)*d,p[1]+(m[1]+u[1]/lu)*d],[p[0]+(w[0]-v[0]/lv)*d,p[1]+(w[1]-v[1]/lv)*d]);else if(c<.1)return null;else o.push([p[0]+(m[0]+w[0])*d/c,p[1]+(m[1]+w[1])*d/c])}return o};
+  const good=o=>{if(!o||!q.every(p=>inside(p,o)))return false;const n=o.length;for(let i=0;i<n;i++)for(let j=i+2;j<n;j++){if(i===0&&j===n-1)continue;const a=o[i],b=o[(i+1)%n],c=o[j],e=o[(j+1)%n];if(cross(a,b,c)*cross(a,b,e)<0&&cross(c,e,a)*cross(c,e,b)<0)return false}
+    return q.every(p=>o.every((a,i)=>{const b=o[(i+1)%n],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1,t=Math.max(0,Math.min(1,((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/l/l));return Math.hypot(a[0]+t*(b[0]-a[0])-p[0],a[1]+t*(b[1]-a[1])-p[1])>d*.98}))};
+  let o=push(q);if(!good(o)){const s=q.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),half=a=>{const h=[];for(const p of a){while(h.length>1&&cross(h[h.length-2],h[h.length-1],p)<=0)h.pop();h.push(p)}h.pop();return h};o=push(half(s).concat(half(s.reverse())))}
+  return o&&o.map(p=>[la+p[1]/111320,lo+p[0]/k])}
+const reach=pts=>{let r=0;const q=flat(pts);q.forEach((a,i)=>{const b=q[(i+1)%q.length];r+=Math.hypot(a[0]-b[0],a[1]-b[1])});return r};
+const api={shed,barrel,roofed,smooth,oval,span,dist,cleanAll,dryRules,season,young,dry,inside,grow,reach,square,level,iso,parse,addDays,diff,validDay,sum,sinceSoak,clean,uid,rainPlan};
+if(typeof module!=='undefined')module.exports=api;else root.Core=api;
+})(this);
