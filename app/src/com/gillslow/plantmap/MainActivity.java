@@ -20,13 +20,15 @@ public class MainActivity extends Activity {
     private static final String MARYLAND = "https://mdgeodata.md.gov/imagery/rest/services/";
     private static final String PHOTO_DATES = "https://metadata.maptiles.arcgis.com/arcgis/rest/services/";
     private static final String ELEVATION = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?";
-    private static final int EXPORT = 1, IMPORT = 2, MAX = 20 * 1024 * 1024;
+    private static final int EXPORT = 1, IMPORT = 2, CAMERA = 3, PICK = 4, MAX = 20 * 1024 * 1024;
     private WebView web;
-    private String pending;
+    /** Which plant the camera or picker was opened for, and where the camera is saving. */
+    private String target;
+    private Uri shot;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
-        if (b != null) pending = b.getString("pending");
+        if (b != null) { target = b.getString("target"); shot = b.getParcelable("shot"); }
         web = new WebView(this);
         setContentView(web);
         WebSettings s = web.getSettings();
@@ -35,7 +37,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(Math.min(s.getTextZoom(), 130));
-        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/1.8");
+        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/1.9");
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Native");
         web.setWebViewClient(new WebViewClient() {
@@ -47,6 +49,9 @@ public class MainActivity extends Activity {
                 if (p.equals("elev")) return lookup(ELEVATION + q, "image/tiff");
                 if (p.matches("md/[A-Za-z0-9_/]+")) return lookup(MARYLAND + p.substring(3) + "?" + q, "image/jpeg");
                 if (p.matches("meta/[A-Za-z0-9_/]+")) return lookup(PHOTO_DATES + p.substring(5) + "?" + q, "application/json");
+                if (p.matches("photo/[a-z0-9]{8,24}_?\\.jpg")) try {
+                    return new WebResourceResponse("image/jpeg", null, new FileInputStream(new File(Photos.dir(MainActivity.this), p.substring(6))));
+                } catch (IOException e) { p = "missing"; }
                 try {
                     return new WebResourceResponse(mime(p), "UTF-8", getAssets().open(p));
                 } catch (IOException e) {
@@ -68,7 +73,7 @@ public class MainActivity extends Activity {
             c = (HttpURLConnection) new URL(address).openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(40000);
-            c.setRequestProperty("User-Agent", "RootRecorder/1.8");
+            c.setRequestProperty("User-Agent", "RootRecorder/1.9");
             if (c.getResponseCode() != 200) throw new IOException("status " + c.getResponseCode());
             InputStream in = c.getInputStream();
             try {
@@ -87,7 +92,7 @@ public class MainActivity extends Activity {
         return p.endsWith(".html") ? "text/html" : p.endsWith(".js") ? "text/javascript" : p.endsWith(".css") ? "text/css" : "application/octet-stream";
     }
 
-    @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); if (pending != null && pending.length() < 200000) b.putString("pending", pending); }
+    @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putString("target", target); b.putParcelable("shot", shot); }
 
     private static final String NOTIFY = "android.permission.POST_NOTIFICATIONS";
     private boolean mayNotify() { return Build.VERSION.SDK_INT < 33 || checkSelfPermission(NOTIFY) == PackageManager.PERMISSION_GRANTED; }
@@ -99,7 +104,9 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void js(String fn, String arg) { web.evaluateJavascript("window." + fn + "&&window." + fn + "(" + JSONObject.quote(arg) + ")", null); }
+    private void js(final String fn, final String arg) {
+        runOnUiThread(new Runnable() { public void run() { web.evaluateJavascript("window." + fn + "&&window." + fn + "(" + JSONObject.quote(arg) + ")", null); }});
+    }
 
     static String read(InputStream in) throws IOException {
         try {
@@ -111,21 +118,53 @@ public class MainActivity extends Activity {
         } finally { in.close(); }
     }
 
-    @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (result != RESULT_OK || data == null || data.getData() == null) { if (code == EXPORT) pending = null; return; }
-        try {
-            if (code == EXPORT) {
-                if (pending == null) throw new IOException("nothing to write");
-                OutputStream o = getContentResolver().openOutputStream(data.getData());
-                try { o.write(pending.getBytes("UTF-8")); } finally { o.close(); }
-                pending = null;
-                js("onToast", "Backup saved");
-            } else if (code == IMPORT) {
-                js("onImport", read(getContentResolver().openInputStream(data.getData())));
-            }
-        } catch (Exception e) {
-            js("onToast", code == EXPORT ? "The backup was not saved. Try again." : "That file could not be opened.");
+    private File outgoing() { return new File(getCacheDir(), "outgoing.json"); }
+
+    @Override protected void onActivityResult(final int code, int result, Intent data) {
+        final Uri taken = shot;
+        if (code == CAMERA) {
+            shot = null;
+            if (taken == null) return;
+            if (result != RESULT_OK) { try { getContentResolver().delete(taken, null, null); } catch (Exception e) { /* already gone */ } return; }
+            addPhotos(java.util.Collections.singletonList(taken));
+            return;
         }
+        if (result != RESULT_OK || data == null) return;
+        if (code == PICK) {
+            java.util.List<Uri> all = new java.util.ArrayList<Uri>();
+            if (data.getClipData() != null) for (int i = 0; i < Math.min(20, data.getClipData().getItemCount()); i++) all.add(data.getClipData().getItemAt(i).getUri());
+            else if (data.getData() != null) all.add(data.getData());
+            addPhotos(all);
+            return;
+        }
+        final Uri file = data.getData();
+        if (file == null) return;
+        new Thread(new Runnable() { public void run() {
+            try {
+                if (code == EXPORT) {
+                    OutputStream o = getContentResolver().openOutputStream(file);
+                    try { Backup.write(o, Backup.text(new FileInputStream(outgoing())), Photos.dir(MainActivity.this)); } finally { o.close(); }
+                    outgoing().delete();
+                    js("onToast", "Backup saved");
+                } else if (code == IMPORT) {
+                    InputStream in = getContentResolver().openInputStream(file);
+                    try { js("onImport", Backup.read(in, Photos.dir(MainActivity.this))); } finally { in.close(); }
+                }
+            } catch (Exception e) {
+                js("onToast", code == EXPORT ? "The backup was not saved. Try again." : "That file could not be opened.");
+            }
+        }}).start();
+    }
+
+    private void addPhotos(final java.util.List<Uri> all) {
+        final String who = target;
+        if (who == null || all.isEmpty()) return;
+        js("onToast", all.size() > 1 ? "Adding " + all.size() + " photos\u2026" : "Adding the photo\u2026");
+        new Thread(new Runnable() { public void run() {
+            int bad = 0;
+            for (Uri u : all) try { Photos.wait(MainActivity.this, Photos.add(MainActivity.this, u).put("target", who)); } catch (Exception e) { bad++; }
+            js("onPhotos", bad == 0 ? "" : bad == 1 ? "One photo could not be added." : bad + " photos could not be added.");
+        }}).start();
     }
 
     class Bridge {
@@ -157,7 +196,7 @@ public class MainActivity extends Activity {
                 if (mayNotify()) js("onNotify", "yes"); else requestPermissions(new String[] { NOTIFY }, 5);
             }});
         }
-        @JavascriptInterface public boolean testNotify() { return mayNotify() && DryJob.tell(MainActivity.this, 99, "Root Recorder", "Dry-spell alerts will look like this."); }
+        @JavascriptInterface public boolean testNotify() { return mayNotify() && DryJob.tell(MainActivity.this, 99, "Root Recorder", "Alerts will look like this."); }
         @JavascriptInterface public void googleMaps(final double lat, final double lon) {
             runOnUiThread(new Runnable() { public void run() {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/@?api=1&map_action=map&center=" + lat + "%2C" + lon + "&zoom=21&basemap=satellite"))); } catch (ActivityNotFoundException e) { js("onToast", "Google Maps could not be opened."); }
@@ -165,11 +204,43 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void exportFile(final String t) {
             runOnUiThread(new Runnable() { public void run() {
-                pending = t;
-                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "root-recorder-backup.json");
+                try {
+                    FileOutputStream o = new FileOutputStream(outgoing());
+                    try { o.write(t.getBytes("UTF-8")); } finally { o.close(); }
+                } catch (IOException e) { js("onToast", "The backup was not saved. Check that your phone has free space."); return; }
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, "root-recorder-backup.zip");
                 try { startActivityForResult(i, EXPORT); } catch (ActivityNotFoundException e) { js("onToast", "No file app found on this phone."); }
             }});
         }
+        /** The camera saves to the phone's own gallery first, which older phones only allow with an extra permission. */
+        @JavascriptInterface public boolean hasCamera() { return Build.VERSION.SDK_INT >= 29 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY); }
+        @JavascriptInterface public void takePhoto(final String who) {
+            runOnUiThread(new Runnable() { public void run() {
+                android.content.ContentValues v = new android.content.ContentValues();
+                v.put("_display_name", "root-recorder-" + System.currentTimeMillis() + ".jpg");
+                v.put("mime_type", "image/jpeg");
+                v.put("relative_path", "Pictures/Root Recorder");
+                try {
+                    shot = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+                    target = who;
+                    startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_OUTPUT, shot).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION), CAMERA);
+                } catch (Exception e) {
+                    if (shot != null) getContentResolver().delete(shot, null, null);
+                    shot = null;
+                    js("onToast", "The camera could not be opened. Choose a photo from your phone instead.");
+                }
+            }});
+        }
+        @JavascriptInterface public void pickPhotos(final String who) {
+            runOnUiThread(new Runnable() { public void run() {
+                target = who;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try { startActivityForResult(i, PICK); } catch (ActivityNotFoundException e) { js("onToast", "No photo app found on this phone."); }
+            }});
+        }
+        @JavascriptInterface public String newPhotos() { return Photos.waitingList(MainActivity.this); }
+        @JavascriptInterface public void filedPhotos(int n) { try { Photos.filed(MainActivity.this, n); } catch (Exception e) { /* they will be offered again */ } }
+        @JavascriptInterface public void keepPhotos(String used) { Backup.tidy(Photos.dir(MainActivity.this), used + Photos.waitingList(MainActivity.this), System.currentTimeMillis()); }
         @JavascriptInterface public void importFile() {
             runOnUiThread(new Runnable() { public void run() {
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");

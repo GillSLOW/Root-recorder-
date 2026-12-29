@@ -15,6 +15,16 @@ const num=(v,lo,hi)=>typeof v==='number'&&isFinite(v)&&v>=lo&&v<=hi;
 const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
 const okPt=p=>Array.isArray(p)&&num(p[0],-85,85)&&num(p[1],-180,180);
 let seq=0;const uid=()=>Date.now().toString(36)+(seq++).toString(36)+Math.random().toString(36).slice(2,6);
+/* ---------- harvests ---------- */
+const UNITS={lb:['lb','lb'],oz:['oz','oz'],each:['piece','pieces'],bunch:['bunch','bunches'],pint:['pint','pints'],quart:['quart','quarts'],gallon:['gallon','gallons'],bushel:['bushel','bushels']};
+const qty=(n,u)=>{const v=Math.round(n*100)/100;return v.toLocaleString('en-US')+' '+UNITS[u][v===1?0:1]};
+/* Adds like with like. Ounces join pounds once there are pounds, or a pound's worth of ounces. */
+function total(list){const t={};for(const h of list)t[h.unit]=(t[h.unit]||0)+h.amount;if(t.oz&&(t.lb||t.oz>=16)){t.lb=(t.lb||0)+t.oz/16;delete t.oz}return Object.keys(UNITS).filter(u=>t[u]).map(u=>qty(t[u],u)).join(', ')}
+/* ---------- reminders ---------- */
+const EVERY={once:['Just once'],w1:['Every week',7],w2:['Every 2 weeks',14],m1:['Every month',0,1],m3:['Every 3 months',0,3],y1:['Every year',0,12]};
+const cleanTasks=a=>(Array.isArray(a)?a:[]).filter(t=>t&&validDay(t.due)&&str(t.text,120).trim()).map(t=>({text:str(t.text,120),due:t.due,every:EVERY[t.every]?t.every:'once'}));
+/* The next date after today, counting from the date it was due */
+function nextDue(due,every,today){const [,days,months]=EVERY[every];if(!days&&!months)return'';for(let k=1;k<5000;k++){let d;if(days)d=addDays(due,days*k);else{const a=due.split('-').map(Number),m=a[1]-1+months*k,y=a[0]+Math.floor(m/12),mo=m%12;d=iso(new Date(y,mo,Math.min(a[2],new Date(y,mo+1,0).getDate()),12))}if(d>today)return d}return''}
 /* Rebuilds saved or imported data from known fields only. Throws if it is not a plant map. */
 function clean(o){
   if(!o||o.app!=='plantmap'||!Array.isArray(o.spots)||!o.home||!okPt([o.home.lat,o.home.lon]))throw new Error('Not a Root Recorder backup');
@@ -27,17 +37,21 @@ function clean(o){
     spots:o.spots.filter(s=>s&&okPt([s.lat,s.lon])&&Array.isArray(s.plants)&&s.plants.length).map(s=>({id:uid(),lat:s.lat,lon:s.lon,plants:s.plants.map(p=>{p=p||{};return{
       name:str(p.name,80)||'Unnamed plant',layer:L.includes(p.layer)?p.layer:'shrub',width:num(p.width,.5,150)?p.width:4,height:num(p.height,.5,300)?p.height:0,evergreen:p.evergreen===true,watered:validDay(p.watered)?p.watered:'',
       planted:validDay(p.planted)?p.planted:'',source:str(p.source,120),status:S.includes(p.status)?p.status:'alive',ended:validDay(p.ended)?p.ended:'',
+      photos:(Array.isArray(p.photos)?p.photos:[]).filter(f=>f&&/^[a-z0-9]{8,24}$/.test(f.id)&&validDay(f.date)).map(f=>({id:f.id,date:f.date,text:str(f.text,1000)})),
+      harvest:(Array.isArray(p.harvest)?p.harvest:[]).filter(h=>h&&validDay(h.date)&&num(h.amount,.01,100000)).map(h=>({date:h.date,amount:h.amount,unit:UNITS[h.unit]?h.unit:'each',text:str(h.text,1000)})),
+      tasks:cleanTasks(p.tasks),
       notes:(Array.isArray(p.notes)?p.notes:[]).filter(n=>n&&validDay(n.date)).map(n=>({date:n.date,text:str(n.text,1000)}))}})})),
+    tasks:cleanTasks(o.tasks),
     notes:(Array.isArray(o.notes)?o.notes:[]).filter(n=>n&&validDay(n.date)&&str(n.text,4000).trim()).map(n=>({date:n.date,text:str(n.text,4000)})),
     things:(Array.isArray(o.things)?o.things:[]).filter(t=>t&&okPt([t.lat,t.lon])).map(t=>({id:uid(),kind:K.includes(t.kind)?t.kind:'other',lat:t.lat,lon:t.lon,name:str(t.name,80)||'Unnamed',width:num(t.width,.5,200)?t.width:4,built:validDay(t.built)?t.built:'',note:str(t.note,1000)})),
     barrels:(Array.isArray(o.barrels)?o.barrels:[]).filter(b=>b&&okPt([b.lat,b.lon])).map(b=>({id:uid(),lat:b.lat,lon:b.lon,gal:num(b.gal,1,20000)?b.gal:55,area:num(b.area,1,50000)?b.area:300,level:b.level&&validDay(b.level.date)&&num(b.level.gal,0,20000)?{date:b.level.date,gal:b.level.gal}:null})),
-    rain:validDay(r.from)&&validDay(r.to)?{from:r.from,to:r.to,at:num(r.at,0,1e14)?r.at:0,days,soon:validDay(r.soon)?r.soon:''}:{from:'',to:'',at:0,days:{}}};
+    rain:validDay(r.from)&&validDay(r.to)?{from:r.from,to:r.to,at:num(r.at,0,1e14)?r.at:0,days,soon:validDay(r.soon)?r.soon:'',cold:(Array.isArray(r.cold)?r.cold:[]).filter(c=>c&&validDay(c.date)&&num(c.low,-80,60)).map(c=>({date:c.date,low:c.low})),frosts:num(r.frosts,0,20)?r.frosts:0}:{from:'',to:'',at:0,days:{},cold:[],frosts:0}};
 }
 /* All properties. Also reads the old one-map format, where changing the address could leave
    plants from two places in one list: anything more than 600 m from the house becomes its own property. */
 const dist=(a,b)=>Math.hypot((a[0]-b[0])*111320,(a[1]-b[1])*111320*Math.cos(a[0]*Math.PI/180));
 const DRY={on:false,limit:10,years:2};
-function dryRules(o){o=o&&typeof o==='object'?o:{};return{on:o.on===true,limit:[7,10,14,21].includes(o.limit)?o.limit:DRY.limit,years:[1,2,3,99].includes(o.years)?o.years:DRY.years}}
+function dryRules(o){o=o&&typeof o==='object'?o:{};return{on:o.on===true,limit:[7,10,14,21].includes(o.limit)?o.limit:DRY.limit,years:[1,2,3,99].includes(o.years)?o.years:DRY.years,dry:o.dry!==false,frost:o.frost!==false}}
 function cleanAll(o){const a=cleanProps(o);a.dry=dryRules(o&&o.dry);return a}
 const season=(day,lat)=>{const m=+day.slice(5,7);return lat>=0?m>=4&&m<=10:m>=10||m<=4};
 const plusYears=(day,n)=>{const d=parse(day);d.setFullYear(d.getFullYear()+n);return iso(d)};
@@ -48,8 +62,13 @@ function young(D,rules,today){const out=[];for(const s of D.spots){const p=s.pla
     out.push({id:s.id,name:p.name,since:[p.planted,p.watered,'1940-01-01'].sort().pop(),until,roof:roofed(D,s),watered:p.watered})}
   return out.filter(p=>!p.roof||p.watered)}
 /* Which of them have gone too long. Null when the season, the data or a coming rain says to stay quiet. */
-function dry(D,rules,today){const R=D.rain;if(D.sample||!season(today,D.home.lat)||!R.from||diff(R.to,today)>4)return null;const k=sinceSoak(R.days,R.to,.25),soak=k?k.date:R.from;
+function dry(D,rules,today){const R=D.rain;if(rules.dry===false||D.sample||!season(today,D.home.lat)||!R.from||diff(R.to,today)>4)return null;const k=sinceSoak(R.days,R.to,.25),soak=k?k.date:R.from;
   const list=young(D,rules,today).map(p=>Object.assign(p,{n:diff(p.roof||p.since>soak?p.since:soak,today)})).filter(p=>p.n>=rules.limit).sort((a,b)=>b.n-a.n);const open=list.filter(p=>!p.roof);return list.length?{list,indoor:!open.length,days:(open[0]||list[0]).n,soon:R.soon&&R.soon>=today?R.soon:''}:null}
+/* ---------- frost: same rules as DryCheck.java ---------- */
+const FROST=36,frostSeason=(day,lat)=>{const d=day.slice(5);return lat>=0?d>='03-15'&&d<='11-20':d>='09-15'||d<='05-20'},spring=(day,lat)=>{const m=+day.slice(5,7);return lat>=0?m<=6:m>=9};
+/* Vegetables, herbs and flowers planted this season and not under glass */
+const tender=(D,today)=>D.spots.filter(s=>{const p=s.plants[s.plants.length-1];return p.status==='alive'&&['veg','herb','flower'].includes(p.layer)&&p.planted&&diff(p.planted,today)<=240&&!roofed(D,s)}).map(s=>s.plants[s.plants.length-1].name);
+function frost(D,rules,today){const R=D.rain;if(rules.frost===false||D.sample||!R.from||!frostSeason(today,D.home.lat)||(!spring(today,D.home.lat)&&R.frosts>=3))return null;const nights=R.cold.filter(c=>c.date>today&&diff(today,c.date)<=2);return nights.length?{nights,plants:tender(D,today)}:null}
 /* Gallons a roof sheds: 0.623 a square foot for each inch, less a tenth for splash and gutters */
 const shed=(area,inches)=>area*inches*.5607;
 /* What is probably in a barrel, from the last time its level was set and the rain since */
@@ -109,6 +128,6 @@ function grow(pts,ft){
   let o=push(q);if(!good(o)){const s=q.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),half=a=>{const h=[];for(const p of a){while(h.length>1&&cross(h[h.length-2],h[h.length-1],p)<=0)h.pop();h.push(p)}h.pop();return h};o=push(half(s).concat(half(s.reverse())))}
   return o&&o.map(p=>[la+p[1]/111320,lo+p[0]/k])}
 const reach=pts=>{let r=0;const q=flat(pts);q.forEach((a,i)=>{const b=q[(i+1)%q.length];r+=Math.hypot(a[0]-b[0],a[1]-b[1])});return r};
-const api={shed,barrel,roofed,smooth,oval,span,dist,cleanAll,dryRules,season,young,dry,inside,grow,reach,square,level,iso,parse,addDays,diff,validDay,sum,sinceSoak,clean,uid,rainPlan};
+const api={UNITS,EVERY,FROST,qty,total,nextDue,frost,frostSeason,tender,shed,barrel,roofed,smooth,oval,span,dist,cleanAll,dryRules,season,young,dry,inside,grow,reach,square,level,iso,parse,addDays,diff,validDay,sum,sinceSoak,clean,uid,rainPlan};
 if(typeof module!=='undefined')module.exports=api;else root.Core=api;
 })(this);

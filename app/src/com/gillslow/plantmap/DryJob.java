@@ -9,7 +9,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import org.json.*;
 
-/** Wakes every few hours while alerts are on, but looks only once a day and only in daytime: checks the rain at each property and speaks up if needed. */
+/** Wakes every few hours while alerts are on, but looks only once a day and only in daytime: checks reminders, frost and rain at each property and speaks up if needed. */
 public class DryJob extends JobService {
     private static final int JOB = 7;
     private static final String CHANNEL = "dry";
@@ -44,14 +44,30 @@ public class DryJob extends JobService {
         JSONArray places = plan.getJSONArray("places");
         for (int i = 0; i < places.length() && !stopped; i++) {
             JSONObject place = places.getJSONObject(i);
-            if (place.getJSONArray("plants").length() == 0 || !DryCheck.season(today, place.getDouble("lat"))) continue;
             String key = place.getString("lat") + "," + place.getString("lon");
-            HttpURLConnection h = (HttpURLConnection) new URL("https://api.open-meteo.com/v1/forecast?latitude=" + place.getString("lat") + "&longitude=" + place.getString("lon") + "&daily=precipitation_sum&timezone=auto&past_days=60&forecast_days=3").openConnection();
+            JSONArray tasks = place.optJSONArray("tasks");
+            if (tasks != null) {
+                List<String> due = new ArrayList<String>(), keys = new ArrayList<String>();
+                for (int k = 0; k < tasks.length(); k++) {
+                    JSONObject t = tasks.getJSONObject(k);
+                    String tk = "task:" + key + ":" + t.getString("text") + ":" + t.getString("due");
+                    if (DryCheck.due(t.getString("due"), today, told.getString(tk, ""))) { due.add(t.getString("text")); keys.add(tk); }
+                }
+                if (!due.isEmpty() && tell(this, 300 + i, place.getString("name"), "To do: " + DryCheck.names(due) + ".")) for (String k : keys) told.edit().putString(k, today).apply();
+            }
+            double lat = place.getDouble("lat");
+            boolean dry = plan.optBoolean("dry", true) && place.getJSONArray("plants").length() > 0 && DryCheck.season(today, lat);
+            boolean frost = plan.optBoolean("frost") && DryCheck.frostSeason(today, lat);
+            if (!dry && !frost) continue;
+            HttpURLConnection h = (HttpURLConnection) new URL("https://api.open-meteo.com/v1/forecast?latitude=" + place.getString("lat") + "&longitude=" + place.getString("lon") + "&daily=precipitation_sum,temperature_2m_min&temperature_unit=fahrenheit&timezone=auto&past_days=60&forecast_days=3").openConnection();
             h.setConnectTimeout(15000);
             h.setReadTimeout(20000);
             String body;
             try { if (h.getResponseCode() != 200) throw new IOException("status"); body = MainActivity.read(h.getInputStream()); } finally { h.disconnect(); }
-            String m = DryCheck.message(place, new JSONObject(body), today, plan.getInt("limit"), told.getString(key, ""));
+            JSONObject weather = new JSONObject(body);
+            String cold = frost ? DryCheck.frost(place, weather, today, told.getString("frost:" + key, "")) : null;
+            if (cold != null && tell(this, 200 + i, place.getString("name"), cold)) told.edit().putString("frost:" + key, today).apply();
+            String m = dry ? DryCheck.message(place, weather, today, plan.getInt("limit"), told.getString(key, "")) : null;
             if (m != null && tell(this, 100 + i, place.getString("name"), m)) told.edit().putString(key, today).apply();
         }
         if (!stopped) told.edit().putString("looked", today).apply();
@@ -62,7 +78,7 @@ public class DryJob extends JobService {
         try {
             NotificationManager n = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
             Class<?> ch = Class.forName("android.app.NotificationChannel");
-            NotificationManager.class.getMethod("createNotificationChannel", ch).invoke(n, ch.getConstructor(String.class, CharSequence.class, int.class).newInstance(CHANNEL, "Dry-spell alerts", 3));
+            NotificationManager.class.getMethod("createNotificationChannel", ch).invoke(n, ch.getConstructor(String.class, CharSequence.class, int.class).newInstance(CHANNEL, "Garden alerts", 3));
             Notification.Builder b = Notification.Builder.class.getConstructor(Context.class, String.class).newInstance(c, CHANNEL);
             Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             b.setSmallIcon(R.drawable.drop).setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
