@@ -28,6 +28,7 @@ function clean(o){
       name:str(p.name,80)||'Unnamed plant',layer:L.includes(p.layer)?p.layer:'shrub',width:num(p.width,.5,150)?p.width:4,height:num(p.height,.5,300)?p.height:0,evergreen:p.evergreen===true,watered:validDay(p.watered)?p.watered:'',
       planted:validDay(p.planted)?p.planted:'',source:str(p.source,120),status:S.includes(p.status)?p.status:'alive',ended:validDay(p.ended)?p.ended:'',
       notes:(Array.isArray(p.notes)?p.notes:[]).filter(n=>n&&validDay(n.date)).map(n=>({date:n.date,text:str(n.text,1000)}))}})})),
+    notes:(Array.isArray(o.notes)?o.notes:[]).filter(n=>n&&validDay(n.date)&&str(n.text,4000).trim()).map(n=>({date:n.date,text:str(n.text,4000)})),
     things:(Array.isArray(o.things)?o.things:[]).filter(t=>t&&okPt([t.lat,t.lon])).map(t=>({id:uid(),kind:K.includes(t.kind)?t.kind:'other',lat:t.lat,lon:t.lon,name:str(t.name,80)||'Unnamed',width:num(t.width,.5,200)?t.width:4,built:validDay(t.built)?t.built:'',note:str(t.note,1000)})),
     barrels:(Array.isArray(o.barrels)?o.barrels:[]).filter(b=>b&&okPt([b.lat,b.lon])).map(b=>({id:uid(),lat:b.lat,lon:b.lon,gal:num(b.gal,1,20000)?b.gal:55,area:num(b.area,1,50000)?b.area:300,level:b.level&&validDay(b.level.date)&&num(b.level.gal,0,20000)?{date:b.level.date,gal:b.level.gal}:null})),
     rain:validDay(r.from)&&validDay(r.to)?{from:r.from,to:r.to,at:num(r.at,0,1e14)?r.at:0,days,soon:validDay(r.soon)?r.soon:''}:{from:'',to:'',at:0,days:{}}};
