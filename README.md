@@ -1,6 +1,8 @@
 # Root Recorder
 
-An Android app for mapping perennial and permaculture plantings on an overhead photo of your property. The app currently shows its working name, Plant Map. Version 1.4.
+An Android app for mapping perennial and permaculture plantings on an overhead photo of your property. Version 1.5.
+
+**[Download the app](https://github.com/GillSLOW/Root-recorder-/releases/latest/download/root-recorder.apk)** (Android 8 or newer)
 
 ## What it does
 
@@ -17,7 +19,7 @@ Your map is saved on your phone. The app sends locations to the services below t
 
 ## Building it
 
-On Ubuntu, install `aapt apksigner zipalign dalvik-exchange libandroid-23-java` and a JDK, then run `./build.sh`. It makes `plant-map.apk`.
+On Ubuntu, install `aapt apksigner zipalign dalvik-exchange libandroid-23-java` and a JDK, then run `./build.sh`. It makes `root-recorder.apk`.
 
 The first build creates `signing.keystore` if there isn't one. Android only installs an update over an older copy if both were signed with the same key, so keep that file backed up and private. It is left out of this repository on purpose.
 
@@ -26,6 +28,8 @@ The first build creates `signing.keystore` if there isn't one. Android only inst
 - `app/assets`: the app itself. `app.js` is the screens, `core.js` the data and rain math, `shade.js` the sun, `ground.js` slope and water, `photos.js` the aerial photos.
 - `app/src`: a small Android shell for saving, backups and notifications
 - `test`: checks that run the app in a phone-sized browser. They need Python, Playwright and Google Chrome.
+
+The code still uses the old name `plantmap` in the Android package and in saved files. Leave those alone: changing them would make the phone treat it as a different app and lose the saved map.
 
 ## Outside services
 

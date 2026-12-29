@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(Math.min(s.getTextZoom(), 130));
-        s.setUserAgentString(s.getUserAgentString() + " PlantMap/1.4");
+        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/1.5");
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Native");
         web.setWebViewClient(new WebViewClient() {
@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
             c = (HttpURLConnection) new URL(address).openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(40000);
-            c.setRequestProperty("User-Agent", "PlantMap/1.4");
+            c.setRequestProperty("User-Agent", "RootRecorder/1.5");
             if (c.getResponseCode() != 200) throw new IOException("status " + c.getResponseCode());
             InputStream in = c.getInputStream();
             try {
@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
                 if (mayNotify()) js("onNotify", "yes"); else requestPermissions(new String[] { NOTIFY }, 5);
             }});
         }
-        @JavascriptInterface public boolean testNotify() { return mayNotify() && DryJob.tell(MainActivity.this, 99, "Plant Map", "Dry-spell alerts will look like this."); }
+        @JavascriptInterface public boolean testNotify() { return mayNotify() && DryJob.tell(MainActivity.this, 99, "Root Recorder", "Dry-spell alerts will look like this."); }
         @JavascriptInterface public void googleMaps(final double lat, final double lon) {
             runOnUiThread(new Runnable() { public void run() {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/@?api=1&map_action=map&center=" + lat + "%2C" + lon + "&zoom=21&basemap=satellite"))); } catch (ActivityNotFoundException e) { js("onToast", "Google Maps could not be opened."); }
@@ -166,7 +166,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void exportFile(final String t) {
             runOnUiThread(new Runnable() { public void run() {
                 pending = t;
-                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "plant-map-backup.json");
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "root-recorder-backup.json");
                 try { startActivityForResult(i, EXPORT); } catch (ActivityNotFoundException e) { js("onToast", "No file app found on this phone."); }
             }});
         }

@@ -132,7 +132,7 @@ with sync_playwright() as p:
     D0=g.evaluate("(()=>{const p=[[39,-76],[39,-75.999],[39.001,-75.999],[39.001,-76]],o=Core.grow(p,50);return[map.distance([Math.min(...o.map(a=>a[0])),-76],[39,-76])/.3048,o.length]})()");ok(abs(D0[0]-50)<1 and D0[1]==4,f'50 ft is 50 ft {D0}')
     # reload, backup round trip, bad file
     before=data();g.reload();g.wait_for_timeout(500);ok(len(g.evaluate('D.spots'))==3 and g.evaluate('D.hide'),'survives restart')
-    g.evaluate("t=>window.onImport(t)",'{"a":1}');ok(len(data()['spots'])==3 and 'not a Plant Map' in g.inner_text('#toast'),'bad backup refused')
+    g.evaluate("t=>window.onImport(t)",'{"a":1}');ok(len(data()['spots'])==3 and 'not a Root Recorder' in g.inner_text('#toast'),'bad backup refused')
     g.evaluate("t=>window.onImport(t)",json.dumps(before));act('yes');ok([x['plants'] for x in data()['spots']]==[x['plants'] for x in before['spots']],'backup round trip')
     ok(g.evaluate('onBack()')==False,'back exits at home');g.click('#bMenu');shot('11menu');ok(g.evaluate('onBack()'),'back closes menu')
     n=len([c for c in calls if 'meteo' in c]);g.reload();g.wait_for_timeout(500);ok(len([c for c in calls if 'meteo' in c])==n,'rain not re-downloaded on every open')

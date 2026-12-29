@@ -17,7 +17,7 @@ const okPt=p=>Array.isArray(p)&&num(p[0],-85,85)&&num(p[1],-180,180);
 let seq=0;const uid=()=>Date.now().toString(36)+(seq++).toString(36)+Math.random().toString(36).slice(2,6);
 /* Rebuilds saved or imported data from known fields only. Throws if it is not a plant map. */
 function clean(o){
-  if(!o||o.app!=='plantmap'||!Array.isArray(o.spots)||!o.home||!okPt([o.home.lat,o.home.lon]))throw new Error('Not a Plant Map backup');
+  if(!o||o.app!=='plantmap'||!Array.isArray(o.spots)||!o.home||!okPt([o.home.lat,o.home.lon]))throw new Error('Not a Root Recorder backup');
   const L=['canopy','shrub','cover'],S=['alive','died','replaced'],T=['house','drive','fence','bed','line','outer','pool','pond','green','swale','berm','hugel','rgarden','zone'],K=['spiral','keyhole','compost','coop','hive','tap','other'];
   const r=o.rain&&typeof o.rain==='object'?o.rain:{},days={};
   for(const k in (r.days||{}))if(validDay(k)&&num(r.days[k],0,3000))days[k]=r.days[k];
