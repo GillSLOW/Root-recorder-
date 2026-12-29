@@ -13,7 +13,7 @@ function sun(date,lat,lon){
   return{az:(az/R+360)%360,el:el/R}}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /* Height in feet: what was entered, or a guess from the width */
-const tall=p=>p.height||(p.layer==='canopy'?Math.round(clamp(p.width*1.1,8,90)):p.layer==='shrub'?p.width:Math.min(1,p.width/2));
+const tall=p=>p.height||(p.layer==='canopy'?Math.round(clamp(p.width*1.1,8,90)):p.layer==='shrub'?p.width:p.layer==='vine'?6:p.layer==='cover'?Math.min(1,p.width/2):clamp(p.width,.5,3));
 const wall=s=>s.height||(s.type==='house'?18:s.type==='fence'?6:s.type==='green'?9:0);
 /* Leaves on from late April to early November; half a year off south of the equator */
 function leafy(date,lat){let d=(date.getMonth()*30.4+date.getDate())%365;if(lat<0)d=(d+182)%365;return d>=110&&d<=309}

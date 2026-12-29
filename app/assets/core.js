@@ -18,7 +18,7 @@ let seq=0;const uid=()=>Date.now().toString(36)+(seq++).toString(36)+Math.random
 /* Rebuilds saved or imported data from known fields only. Throws if it is not a plant map. */
 function clean(o){
   if(!o||o.app!=='plantmap'||!Array.isArray(o.spots)||!o.home||!okPt([o.home.lat,o.home.lon]))throw new Error('Not a Root Recorder backup');
-  const L=['canopy','shrub','cover'],S=['alive','died','replaced'],T=['house','drive','fence','bed','line','outer','pool','pond','green','swale','berm','hugel','rgarden','zone'],K=['spiral','keyhole','compost','coop','hive','tap','other'];
+  const L=['canopy','shrub','vine','veg','herb','flower','cover'],S=['alive','died','replaced'],T=['house','drive','fence','bed','line','outer','pool','pond','green','swale','berm','hugel','rgarden','zone'],K=['spiral','keyhole','compost','coop','hive','tap','other'];
   const r=o.rain&&typeof o.rain==='object'?o.rain:{},days={};
   for(const k in (r.days||{}))if(validDay(k)&&num(r.days[k],0,3000))days[k]=r.days[k];
   return{app:'plantmap',v:1,name:str(o.name,60).trim(),hide:o.hide===true,sample:o.sample===true,view:o.view==='photo'?'photo':'clean',photo:/^(md|esri|md3|md57|doq|six[0-4]|naip20\d\d|wb\d{1,6})$/.test(o.photo)?o.photo:'esri',turn:num(o.turn,0,360)?o.turn%360:0,
