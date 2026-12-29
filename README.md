@@ -2,7 +2,7 @@
 
 <img src="docs/logo.png" alt="Root Recorder logo" width="240">
 
-An Android app for mapping perennial and permaculture plantings on an overhead photo of your property. Version 2.1.
+An Android app for mapping perennial and permaculture plantings on an overhead photo of your property. Version 2.2.
 
 **[Download the app](https://github.com/GillSLOW/Root-recorder-/raw/main/download/root-recorder.apk)** (Android 8 or newer)
 
@@ -17,6 +17,7 @@ An Android app for mapping perennial and permaculture plantings on an overhead p
 - Show slope, contours and where water runs
 - Draw buildings, greenhouses, beds, ponds, fences and property lines
 - Add rain barrels, swales, hugelkultur mounds, rain gardens, herb spirals, compost and more
+- Load a planting plan file and line it up on the map, all plants at once
 - Keep several properties, each with its own plants
 
 Your map and photos are saved on your phone. Backups are a zip file holding both. The app sends locations to the services below to get photos, rain and ground heights.

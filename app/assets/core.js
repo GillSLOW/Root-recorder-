@@ -35,7 +35,7 @@ function clean(o){
     home:{lat:o.home.lat,lon:o.home.lon},
     shapes:(Array.isArray(o.shapes)?o.shapes:[]).filter(s=>s&&T.includes(s.type)&&Array.isArray(s.pts)&&s.pts.length>1&&s.pts.every(okPt)).map(s=>({id:uid(),type:s.type,round:s.round===true&&['pool','pond','bed','hugel','rgarden','zone'].includes(s.type),height:num(s.height,1,300)?s.height:0,pts:s.pts.map(p=>[p[0],p[1]])})),
     spots:o.spots.filter(s=>s&&okPt([s.lat,s.lon])&&Array.isArray(s.plants)&&s.plants.length).map(s=>({id:uid(),lat:s.lat,lon:s.lon,plants:s.plants.map(p=>{p=p||{};return{
-      name:str(p.name,80)||'Unnamed plant',layer:L.includes(p.layer)?p.layer:'shrub',width:num(p.width,.5,150)?p.width:4,height:num(p.height,.5,300)?p.height:0,evergreen:p.evergreen===true,watered:validDay(p.watered)?p.watered:'',
+      name:str(p.name,80)||'Unnamed plant',layer:L.includes(p.layer)?p.layer:'shrub',width:num(p.width,.5,150)?p.width:4,height:num(p.height,.5,300)?p.height:0,evergreen:p.evergreen===true,hardy:p.hardy===true,color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'',watered:validDay(p.watered)?p.watered:'',
       planted:validDay(p.planted)?p.planted:'',source:str(p.source,120),status:S.includes(p.status)?p.status:'alive',ended:validDay(p.ended)?p.ended:'',
       photos:(Array.isArray(p.photos)?p.photos:[]).filter(f=>f&&/^[a-z0-9]{8,24}$/.test(f.id)&&validDay(f.date)).map(f=>({id:f.id,date:f.date,text:str(f.text,1000)})),
       harvest:(Array.isArray(p.harvest)?p.harvest:[]).filter(h=>h&&validDay(h.date)&&num(h.amount,.01,100000)).map(h=>({date:h.date,amount:h.amount,unit:UNITS[h.unit]?h.unit:'each',text:str(h.text,1000)})),
@@ -67,13 +67,19 @@ function dry(D,rules,today){const R=D.rain;if(rules.dry===false||D.sample||!seas
 /* ---------- frost: same rules as DryCheck.java ---------- */
 const FROST=36,frostSeason=(day,lat)=>{const d=day.slice(5);return lat>=0?d>='03-15'&&d<='11-20':d>='09-15'||d<='05-20'},spring=(day,lat)=>{const m=+day.slice(5,7);return lat>=0?m<=6:m>=9};
 /* Vegetables, herbs and flowers planted this season and not under glass */
-const tender=(D,today)=>D.spots.filter(s=>{const p=s.plants[s.plants.length-1];return p.status==='alive'&&['veg','herb','flower'].includes(p.layer)&&p.planted&&diff(p.planted,today)<=240&&!roofed(D,s)}).map(s=>s.plants[s.plants.length-1].name);
+const tender=(D,today)=>D.spots.filter(s=>{const p=s.plants[s.plants.length-1];return p.status==='alive'&&['veg','herb','flower'].includes(p.layer)&&!p.hardy&&p.planted&&diff(p.planted,today)<=240&&!roofed(D,s)}).map(s=>s.plants[s.plants.length-1].name);
 function frost(D,rules,today){const R=D.rain;if(rules.frost===false||D.sample||!R.from||!frostSeason(today,D.home.lat)||(!spring(today,D.home.lat)&&R.frosts>=3))return null;const nights=R.cold.filter(c=>c.date>today&&diff(today,c.date)<=2);return nights.length?{nights,plants:tender(D,today)}:null}
 /* Gallons a roof sheds: 0.623 a square foot for each inch, less a tenth for splash and gutters */
 const shed=(area,inches)=>area*inches*.5607;
 /* What is probably in a barrel, from the last time its level was set and the rain since */
 function barrel(b,R){const out={fill:b.gal/shed(b.area,1),now:null,month:null};if(!R.from)return out;out.month=shed(b.area,sum(R.days,addDays(R.to,-29),R.to).inches);
   if(b.level){let g=Math.min(b.gal,b.level.gal);for(let d=addDays(b.level.date,1);d<=R.to;d=addDays(d,1))if(typeof R.days[d]==='number')g=Math.min(b.gal,g+shed(b.area,R.days[d]/25.4));out.now=g}return out}
+/* A planting plan: plants laid out in feet around the middle of the plan, x to the right and y up the page */
+function cleanPlan(o){const xy=a=>Array.isArray(a)&&num(a[0],-1000,1000)&&num(a[1],-1000,1000);
+  if(!o||o.app!=='plantmap-plan'||!Array.isArray(o.plants))throw new Error('Not a planting plan');
+  const plants=o.plants.slice(0,1000).filter(p=>p&&xy(p.at)&&str(p.name,80).trim()).map(p=>({at:[p.at[0],p.at[1]],color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'#4b5563',name:str(p.name,80),layer:['canopy','shrub','vine','veg','herb','flower','cover'].includes(p.layer)?p.layer:'flower',width:num(p.width,.5,150)?p.width:1,height:num(p.height,.5,300)?p.height:0,hardy:p.hardy===true,source:str(p.source,120)}));
+  const ring=(Array.isArray(o.mound)?o.mound:[]).filter(xy).map(p=>[p[0],p[1]]);if(!plants.length)throw new Error('Empty plan');
+  return{name:str(o.name,80)||'Planting plan',planted:validDay(o.planted)?o.planted:'',length:num(o.length,1,1000)?o.length:20,note:str(o.note,4000),mound:ring.length>2?ring:null,plants}}
 function cleanProps(o){
   if(o&&o.app==='plantmap-all'&&Array.isArray(o.props)&&o.props.length){const props=o.props.map(clean);props.forEach((p,i)=>p.name=p.name||'Property '+(i+1));return{app:'plantmap-all',v:2,now:Number.isInteger(o.now)&&o.now>=0&&o.now<props.length?o.now:0,props,split:false}}
   const m=clean(o),FAR=600,home=[m.home.lat,m.home.lon],mine={shapes:[],spots:[]},rest=[];
@@ -128,6 +134,6 @@ function grow(pts,ft){
   let o=push(q);if(!good(o)){const s=q.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),half=a=>{const h=[];for(const p of a){while(h.length>1&&cross(h[h.length-2],h[h.length-1],p)<=0)h.pop();h.push(p)}h.pop();return h};o=push(half(s).concat(half(s.reverse())))}
   return o&&o.map(p=>[la+p[1]/111320,lo+p[0]/k])}
 const reach=pts=>{let r=0;const q=flat(pts);q.forEach((a,i)=>{const b=q[(i+1)%q.length];r+=Math.hypot(a[0]-b[0],a[1]-b[1])});return r};
-const api={UNITS,EVERY,FROST,qty,total,nextDue,frost,frostSeason,tender,shed,barrel,roofed,smooth,oval,span,dist,cleanAll,dryRules,season,young,dry,inside,grow,reach,square,level,iso,parse,addDays,diff,validDay,sum,sinceSoak,clean,uid,rainPlan};
+const api={cleanPlan,UNITS,EVERY,FROST,qty,total,nextDue,frost,frostSeason,tender,shed,barrel,roofed,smooth,oval,span,dist,cleanAll,dryRules,season,young,dry,inside,grow,reach,square,level,iso,parse,addDays,diff,validDay,sum,sinceSoak,clean,uid,rainPlan};
 if(typeof module!=='undefined')module.exports=api;else root.Core=api;
 })(this);
