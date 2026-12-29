@@ -6,7 +6,7 @@ import java.util.zip.*;
 
 /** Backup files: a zip holding map.json and the photos it mentions. Older backups were plain text. No phone features, so it can be tested alone. */
 final class Backup {
-    static final int MAX_TEXT = 20 * 1024 * 1024, MAX_PHOTO = 6 * 1024 * 1024, MAX_COUNT = 20000;
+    static final int MAX_TEXT = 20 * 1024 * 1024, MAX_PHOTO = 15 * 1024 * 1024, MAX_COUNT = 20000;
     private static final Pattern PHOTO = Pattern.compile("photos/([a-z0-9]{8,24}_?\\.jpg)");
 
     static void copy(InputStream in, OutputStream out, long max) throws IOException {

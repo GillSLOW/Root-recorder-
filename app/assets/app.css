@@ -92,3 +92,4 @@ details{margin:8px 0}summary{min-height:44px;display:flex;align-items:center;tex
 .steps{padding-left:22px;margin:8px 0}.steps li{margin:10px 0}.warn{background:#fdebd3;border-radius:10px;padding:10px 14px;margin:10px 0}.warn p{margin:4px 0}
 #bedbar{display:none;flex:1;align-items:center;gap:10px;min-width:0}#bedbar p{flex:1;min-width:0;margin:0;line-height:1.25}#bedName{display:block;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#bedInfo{font-size:13px;color:var(--soft)}#bedBack{flex:none}#bFit{display:none}
 .bed #bedbar{display:flex}.bed #bFit{display:block}.bed header .seg,.bed #bMenu,.bed #bLayers,.bed #bNotes,.bed #bNorth,.bed #bSun,.bed #bWater,.bed #bHome,.bed #bProp,.bed #dryB,.bed #banner{display:none!important}.bed #map{background:#fbfcf8}
+#fadebox{margin-bottom:10px}#fadebox label{margin:0 0 6px;font-weight:400;font-size:14px}#fadebox input{width:100%;padding:0;border:0;background:none;accent-color:var(--go)}

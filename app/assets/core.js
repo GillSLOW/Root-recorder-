@@ -31,7 +31,8 @@ function clean(o){
   const L=['canopy','shrub','vine','veg','herb','flower','cover'],S=['alive','died','replaced'],T=['house','drive','fence','bed','line','outer','pool','pond','green','swale','berm','hugel','rgarden','zone'],K=['spiral','keyhole','compost','coop','hive','tap','other'];
   const r=o.rain&&typeof o.rain==='object'?o.rain:{},days={};
   for(const k in (r.days||{}))if(validDay(k)&&num(r.days[k],0,3000))days[k]=r.days[k];
-  return{app:'plantmap',v:1,shared:o.shared===true,sid:/^[a-z0-9]{8,40}$/.test(o.sid)?o.sid:'',name:str(o.name,60).trim(),hide:o.hide===true,sample:o.sample===true,view:o.view==='photo'?'photo':'clean',photo:/^(md|esri|md3|md57|doq|six[0-4]|naip20\d\d|wb\d{1,6})$/.test(o.photo)?o.photo:'esri',turn:num(o.turn,0,360)?o.turn%360:0,
+  const AERIAL=/^(md|esri|md3|md57|doq|six[0-4]|naip20\d\d|wb\d{1,6})$/,pics=(Array.isArray(o.pics)?o.pics:[]).slice(0,50).filter(p=>p&&/^[a-z0-9]{8,24}$/.test(p.id)).map(p=>{const set=okPt([p.lat,p.lon])&&num(p.m,1,1e4)&&num(p.ratio,.05,20);return{id:p.id,name:str(p.name,60).trim()||'My picture',date:validDay(p.date)?p.date:'',base:AERIAL.test(p.base)?p.base:'esri',set,lat:set?p.lat:0,lon:set?p.lon:0,m:set?p.m:0,ratio:set?p.ratio:0,turn:num(p.turn,-1e4,1e4)?p.turn:0}});
+  return{app:'plantmap',v:1,shared:o.shared===true,sid:/^[a-z0-9]{8,40}$/.test(o.sid)?o.sid:'',name:str(o.name,60).trim(),hide:o.hide===true,sample:o.sample===true,view:o.view==='photo'?'photo':'clean',photo:AERIAL.test(o.photo)||pics.some(p=>p.set&&'own:'+p.id===o.photo)?o.photo:'esri',pics,turn:num(o.turn,0,360)?o.turn%360:0,
     home:{lat:o.home.lat,lon:o.home.lon},
     shapes:(Array.isArray(o.shapes)?o.shapes:[]).filter(s=>s&&T.includes(s.type)&&Array.isArray(s.pts)&&s.pts.length>1&&s.pts.every(okPt)).map(s=>({id:uid(),type:s.type,round:s.round===true&&['pool','pond','bed','hugel','rgarden','zone'].includes(s.type),height:num(s.height,1,300)?s.height:0,name:str(s.name,40).trim(),pts:s.pts.map(p=>[p[0],p[1]])})),
     spots:o.spots.filter(s=>s&&okPt([s.lat,s.lon])&&Array.isArray(s.plants)&&s.plants.length).map(s=>({id:uid(),lat:s.lat,lon:s.lon,plants:s.plants.map(p=>{p=p||{};return{
@@ -59,9 +60,12 @@ function listText(D,types,o){const all=D.spots.map(s=>s.plants[s.plants.length-1
       if(o.dates){const d=[...new Set(a.map(p=>p.planted).filter(Boolean))].sort();if(d.length)t+=', planted '+(d.length<4?d.map(o.nice).join('; '):o.nice(d[0])+' to '+o.nice(d[d.length-1]))}
       if(o.from){const f=[...new Set(a.map(p=>(p.source||'').trim()).filter(Boolean))];if(f.length)t+=', from '+f.join('; ')}out.push(t)}}
   return out.join('\n')}
+/* Two matching points, in metres: where a picture lands. a,b on the picture laid flat at the origin, A,B on the ground. */
+function match(a,b,A,B){const u=[b[0]-a[0],b[1]-a[1]],U=[B[0]-A[0],B[1]-A[1]],d=u[0]*u[0]+u[1]*u[1];if(!d)return null;const re=(U[0]*u[0]+U[1]*u[1])/d,im=(U[1]*u[0]-U[0]*u[1])/d;
+  return{scale:Math.hypot(re,im),turn:-Math.atan2(im,re)*180/Math.PI,at:[A[0]-(re*a[0]-im*a[1]),A[1]-(im*a[0]+re*a[1])]}}
 /* One property to give away. keep says which of the private parts go along. */
 function toShare(D,name,keep){const p=JSON.parse(JSON.stringify(D));p.name=name;p.shared=true;p.hide=false;
-  if(!keep.notes){p.notes=[];p.things.forEach(t=>t.note='')}if(!keep.tasks)p.tasks=[];
+  if(!keep.notes){p.notes=[];p.things.forEach(t=>t.note='')}if(!keep.tasks)p.tasks=[];if(!keep.photos){const own=p.pics.find(x=>'own:'+x.id===p.photo);if(own)p.photo=own.base;p.pics=[]}
   for(const s of p.spots)for(const x of s.plants){if(!keep.notes){x.notes=[];x.photos.forEach(f=>f.text='');x.harvest.forEach(h=>h.text='')}if(!keep.photos)x.photos=[];if(!keep.harvest)x.harvest=[];if(!keep.tasks)x.tasks=[]}
   return{app:'plantmap-all',v:2,share:true,now:0,props:[p]}}
 function cleanAll(o){const a=cleanProps(o);a.names=!(o&&o.names===false);a.bedNames=o&&typeof o.bedNames==='boolean'?o.bedNames:a.names;a.dry=dryRules(o&&o.dry);const h=o&&o.hold;a.hold=h&&validDay(h.day)&&(h.date===''||validDay(h.date))?{date:h.date,day:h.day}:null;return a}
@@ -148,6 +152,6 @@ function grow(pts,ft){
   let o=push(q);if(!good(o)){const s=q.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),half=a=>{const h=[];for(const p of a){while(h.length>1&&cross(h[h.length-2],h[h.length-1],p)<=0)h.pop();h.push(p)}h.pop();return h};o=push(half(s).concat(half(s.reverse())))}
   return o&&o.map(p=>[la+p[1]/111320,lo+p[0]/k])}
 const reach=pts=>{let r=0;const q=flat(pts);q.forEach((a,i)=>{const b=q[(i+1)%q.length];r+=Math.hypot(a[0]-b[0],a[1]-b[1])});return r};
-const api={listText,toShare,cleanPlan,UNITS,EVERY,FROST,qty,total,nextDue,frost,frostSeason,tender,shed,barrel,roofed,smooth,oval,span,dist,cleanAll,dryRules,season,young,dry,inside,grow,reach,square,level,iso,parse,addDays,diff,validDay,sum,sinceSoak,clean,uid,rainPlan};
+const api={match,listText,toShare,cleanPlan,UNITS,EVERY,FROST,qty,total,nextDue,frost,frostSeason,tender,shed,barrel,roofed,smooth,oval,span,dist,cleanAll,dryRules,season,young,dry,inside,grow,reach,square,level,iso,parse,addDays,diff,validDay,sum,sinceSoak,clean,uid,rainPlan};
 if(typeof module!=='undefined')module.exports=api;else root.Core=api;
 })(this);

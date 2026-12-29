@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(Math.min(s.getTextZoom(), 130));
-        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/2.9");
+        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/3.0");
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Native");
         web.setWebViewClient(new WebViewClient() {
@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
             c = (HttpURLConnection) new URL(address).openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(40000);
-            c.setRequestProperty("User-Agent", "RootRecorder/2.9");
+            c.setRequestProperty("User-Agent", "RootRecorder/3.0");
             if (c.getResponseCode() != 200) throw new IOException("status " + c.getResponseCode());
             InputStream in = c.getInputStream();
             try {
@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
         js("onToast", all.size() > 1 ? "Adding " + all.size() + " photos\u2026" : "Adding the photo\u2026");
         new Thread(new Runnable() { public void run() {
             int bad = 0;
-            for (Uri u : all) try { Photos.wait(MainActivity.this, Photos.add(MainActivity.this, u).put("target", who)); } catch (Exception e) { bad++; }
+            for (Uri u : all) try { Photos.wait(MainActivity.this, Photos.add(MainActivity.this, u, who.contains("\"own\"") ? Photos.GROUND : Photos.PLANT).put("target", who)); } catch (Exception e) { bad++; }
             js("onPhotos", bad == 0 ? "" : bad == 1 ? "One photo could not be added." : bad + " photos could not be added.");
         }}).start();
     }
@@ -277,7 +277,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void pickPhotos(final String who) {
             runOnUiThread(new Runnable() { public void run() {
                 target = who;
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, !who.contains("\"own\""));
                 try { startActivityForResult(i, PICK); } catch (ActivityNotFoundException e) { js("onToast", "No photo app found on this phone."); }
             }});
         }

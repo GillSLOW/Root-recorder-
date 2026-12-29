@@ -9,12 +9,14 @@ import org.json.*;
 
 /** Keeps a smaller copy of each plant photo inside the app, plus a thumbnail. Location data in the original is not copied. */
 final class Photos {
-    private static final int BIG = 1600, SMALL = 360;
+    /** Plant photos, pictures laid over the map, and thumbnails: longest side in pixels. */
+    static final int PLANT = 1600, GROUND = 3600;
+    private static final int SMALL = 360;
 
     /** Outside the phone's automatic cloud backup, which stops working for the map too once an app passes 25 MB. */
     static File dir(Context c) { File d = new File(c.getNoBackupFilesDir(), "photos"); d.mkdirs(); return d; }
 
-    static JSONObject add(Context c, Uri from) throws IOException, JSONException {
+    static JSONObject add(Context c, Uri from, int BIG) throws IOException, JSONException {
         File tmp = File.createTempFile("photo", null, c.getCacheDir());
         try {
             InputStream in = c.getContentResolver().openInputStream(from);
