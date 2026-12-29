@@ -52,7 +52,7 @@ function clean(o){
 const dist=(a,b)=>Math.hypot((a[0]-b[0])*111320,(a[1]-b[1])*111320*Math.cos(a[0]*Math.PI/180));
 const DRY={on:false,limit:10,years:2};
 function dryRules(o){o=o&&typeof o==='object'?o:{};return{on:o.on===true,limit:[7,10,14,21].includes(o.limit)?o.limit:DRY.limit,years:[1,2,3,99].includes(o.years)?o.years:DRY.years,dry:o.dry!==false,frost:o.frost!==false}}
-function cleanAll(o){const a=cleanProps(o);a.dry=dryRules(o&&o.dry);return a}
+function cleanAll(o){const a=cleanProps(o);a.dry=dryRules(o&&o.dry);const h=o&&o.hold;a.hold=h&&validDay(h.day)&&(h.date===''||validDay(h.date))?{date:h.date,day:h.day}:null;return a}
 const season=(day,lat)=>{const m=+day.slice(5,7);return lat>=0?m>=4&&m<=10:m>=10||m<=4};
 const plusYears=(day,n)=>{const d=parse(day);d.setFullYear(d.getFullYear()+n);return iso(d)};
 /* Plants young enough to need watching: when their dry count starts and when watching ends */

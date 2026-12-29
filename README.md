@@ -2,7 +2,7 @@
 
 <img src="docs/logo.png" alt="Root Recorder logo" width="240">
 
-An Android app for mapping perennial and permaculture plantings on an overhead photo of your property. Version 1.9.
+An Android app for mapping perennial and permaculture plantings on an overhead photo of your property. Version 2.0.
 
 **[Download the app](https://github.com/GillSLOW/Root-recorder-/raw/main/download/root-recorder.apk)** (Android 8 or newer)
 
