@@ -33,7 +33,7 @@ function clean(o){
   for(const k in (r.days||{}))if(validDay(k)&&num(r.days[k],0,3000))days[k]=r.days[k];
   return{app:'plantmap',v:1,shared:o.shared===true,sid:/^[a-z0-9]{8,40}$/.test(o.sid)?o.sid:'',name:str(o.name,60).trim(),hide:o.hide===true,sample:o.sample===true,view:o.view==='photo'?'photo':'clean',photo:/^(md|esri|md3|md57|doq|six[0-4]|naip20\d\d|wb\d{1,6})$/.test(o.photo)?o.photo:'esri',turn:num(o.turn,0,360)?o.turn%360:0,
     home:{lat:o.home.lat,lon:o.home.lon},
-    shapes:(Array.isArray(o.shapes)?o.shapes:[]).filter(s=>s&&T.includes(s.type)&&Array.isArray(s.pts)&&s.pts.length>1&&s.pts.every(okPt)).map(s=>({id:uid(),type:s.type,round:s.round===true&&['pool','pond','bed','hugel','rgarden','zone'].includes(s.type),height:num(s.height,1,300)?s.height:0,pts:s.pts.map(p=>[p[0],p[1]])})),
+    shapes:(Array.isArray(o.shapes)?o.shapes:[]).filter(s=>s&&T.includes(s.type)&&Array.isArray(s.pts)&&s.pts.length>1&&s.pts.every(okPt)).map(s=>({id:uid(),type:s.type,round:s.round===true&&['pool','pond','bed','hugel','rgarden','zone'].includes(s.type),height:num(s.height,1,300)?s.height:0,name:str(s.name,40).trim(),pts:s.pts.map(p=>[p[0],p[1]])})),
     spots:o.spots.filter(s=>s&&okPt([s.lat,s.lon])&&Array.isArray(s.plants)&&s.plants.length).map(s=>({id:uid(),lat:s.lat,lon:s.lon,plants:s.plants.map(p=>{p=p||{};return{
       name:str(p.name,80)||'Unnamed plant',layer:L.includes(p.layer)?p.layer:'shrub',width:num(p.width,.5,150)?p.width:4,height:num(p.height,.5,300)?p.height:0,evergreen:p.evergreen===true,hardy:p.hardy===true,color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'',watered:validDay(p.watered)?p.watered:'',
       planted:validDay(p.planted)?p.planted:'',source:str(p.source,120),status:S.includes(p.status)?p.status:'alive',ended:validDay(p.ended)?p.ended:'',
@@ -64,7 +64,7 @@ function toShare(D,name,keep){const p=JSON.parse(JSON.stringify(D));p.name=name;
   if(!keep.notes){p.notes=[];p.things.forEach(t=>t.note='')}if(!keep.tasks)p.tasks=[];
   for(const s of p.spots)for(const x of s.plants){if(!keep.notes){x.notes=[];x.photos.forEach(f=>f.text='');x.harvest.forEach(h=>h.text='')}if(!keep.photos)x.photos=[];if(!keep.harvest)x.harvest=[];if(!keep.tasks)x.tasks=[]}
   return{app:'plantmap-all',v:2,share:true,now:0,props:[p]}}
-function cleanAll(o){const a=cleanProps(o);a.names=!(o&&o.names===false);a.dry=dryRules(o&&o.dry);const h=o&&o.hold;a.hold=h&&validDay(h.day)&&(h.date===''||validDay(h.date))?{date:h.date,day:h.day}:null;return a}
+function cleanAll(o){const a=cleanProps(o);a.names=!(o&&o.names===false);a.bedNames=o&&typeof o.bedNames==='boolean'?o.bedNames:a.names;a.dry=dryRules(o&&o.dry);const h=o&&o.hold;a.hold=h&&validDay(h.day)&&(h.date===''||validDay(h.date))?{date:h.date,day:h.day}:null;return a}
 const season=(day,lat)=>{const m=+day.slice(5,7);return lat>=0?m>=4&&m<=10:m>=10||m<=4};
 const plusYears=(day,n)=>{const d=parse(day);d.setFullYear(d.getFullYear()+n);return iso(d)};
 /* Plants young enough to need watching: when their dry count starts and when watching ends */
