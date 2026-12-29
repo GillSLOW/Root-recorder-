@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(Math.min(s.getTextZoom(), 130));
-        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/1.5");
+        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/1.6");
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Native");
         web.setWebViewClient(new WebViewClient() {
@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
             c = (HttpURLConnection) new URL(address).openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(40000);
-            c.setRequestProperty("User-Agent", "RootRecorder/1.5");
+            c.setRequestProperty("User-Agent", "RootRecorder/1.6");
             if (c.getResponseCode() != 200) throw new IOException("status " + c.getResponseCode());
             InputStream in = c.getInputStream();
             try {
