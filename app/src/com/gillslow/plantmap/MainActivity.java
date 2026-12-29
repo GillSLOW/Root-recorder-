@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(Math.min(s.getTextZoom(), 130));
-        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/2.4");
+        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/2.5");
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Native");
         web.setWebViewClient(new WebViewClient() {
@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
             c = (HttpURLConnection) new URL(address).openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(40000);
-            c.setRequestProperty("User-Agent", "RootRecorder/2.4");
+            c.setRequestProperty("User-Agent", "RootRecorder/2.5");
             if (c.getResponseCode() != 200) throw new IOException("status " + c.getResponseCode());
             InputStream in = c.getInputStream();
             try {
@@ -145,7 +145,7 @@ public class MainActivity extends Activity {
                     OutputStream o = getContentResolver().openOutputStream(file);
                     try { Backup.write(o, Backup.text(new FileInputStream(outgoing())), Photos.dir(MainActivity.this)); } finally { o.close(); }
                     outgoing().delete();
-                    js("onToast", "Backup saved");
+                    js("onToast", "Saved");
                 } else if (code == IMPORT) {
                     InputStream in = getContentResolver().openInputStream(file);
                     try { js("onImport", Backup.read(in, Photos.dir(MainActivity.this))); } finally { in.close(); }
@@ -202,13 +202,34 @@ public class MainActivity extends Activity {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/@?api=1&map_action=map&center=" + lat + "%2C" + lon + "&zoom=21&basemap=satellite"))); } catch (ActivityNotFoundException e) { js("onToast", "Google Maps could not be opened."); }
             }});
         }
-        @JavascriptInterface public void exportFile(final String t) {
+        /** Builds one property's file and opens the phone's send menu. */
+        @JavascriptInterface public void shareFile(final String t, String name) {
+            final String n = name.matches("[A-Za-z0-9_-]{1,60}") ? name : "property";
+            js("onToast", "Getting it ready\u2026");
+            new Thread(new Runnable() { public void run() {
+                try {
+                    File d = ShareProvider.dir(MainActivity.this), f = new File(d, n + ".zip");
+                    File[] old = d.listFiles();
+                    if (old != null) for (File x : old) x.delete();
+                    OutputStream o = new FileOutputStream(f);
+                    try { Backup.write(o, t, Photos.dir(MainActivity.this)); } finally { o.close(); }
+                    final Uri u = Uri.parse("content://" + ShareProvider.AUTHORITY + "/" + f.getName());
+                    runOnUiThread(new Runnable() { public void run() {
+                        Intent i = new Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, u).putExtra(Intent.EXTRA_SUBJECT, "Root Recorder: " + n).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        i.setClipData(android.content.ClipData.newRawUri("", u));
+                        try { startActivity(Intent.createChooser(i, "Send this property").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); } catch (Exception e) { js("onToast", "The send menu could not be opened. Use Save to phone instead."); }
+                    }});
+                } catch (Exception e) { js("onToast", "That did not work. Check that your phone has free space."); }
+            }}).start();
+        }
+        @JavascriptInterface public void exportFile(final String t) { exportAs(t, "root-recorder-backup"); }
+        @JavascriptInterface public void exportAs(final String t, final String name) {
             runOnUiThread(new Runnable() { public void run() {
                 try {
                     FileOutputStream o = new FileOutputStream(outgoing());
                     try { o.write(t.getBytes("UTF-8")); } finally { o.close(); }
                 } catch (IOException e) { js("onToast", "The backup was not saved. Check that your phone has free space."); return; }
-                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, "root-recorder-backup.zip");
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, name + ".zip");
                 try { startActivityForResult(i, EXPORT); } catch (ActivityNotFoundException e) { js("onToast", "No file app found on this phone."); }
             }});
         }

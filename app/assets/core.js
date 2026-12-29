@@ -31,7 +31,7 @@ function clean(o){
   const L=['canopy','shrub','vine','veg','herb','flower','cover'],S=['alive','died','replaced'],T=['house','drive','fence','bed','line','outer','pool','pond','green','swale','berm','hugel','rgarden','zone'],K=['spiral','keyhole','compost','coop','hive','tap','other'];
   const r=o.rain&&typeof o.rain==='object'?o.rain:{},days={};
   for(const k in (r.days||{}))if(validDay(k)&&num(r.days[k],0,3000))days[k]=r.days[k];
-  return{app:'plantmap',v:1,name:str(o.name,60).trim(),hide:o.hide===true,sample:o.sample===true,view:o.view==='photo'?'photo':'clean',photo:/^(md|esri|md3|md57|doq|six[0-4]|naip20\d\d|wb\d{1,6})$/.test(o.photo)?o.photo:'esri',turn:num(o.turn,0,360)?o.turn%360:0,
+  return{app:'plantmap',v:1,shared:o.shared===true,sid:/^[a-z0-9]{8,40}$/.test(o.sid)?o.sid:'',name:str(o.name,60).trim(),hide:o.hide===true,sample:o.sample===true,view:o.view==='photo'?'photo':'clean',photo:/^(md|esri|md3|md57|doq|six[0-4]|naip20\d\d|wb\d{1,6})$/.test(o.photo)?o.photo:'esri',turn:num(o.turn,0,360)?o.turn%360:0,
     home:{lat:o.home.lat,lon:o.home.lon},
     shapes:(Array.isArray(o.shapes)?o.shapes:[]).filter(s=>s&&T.includes(s.type)&&Array.isArray(s.pts)&&s.pts.length>1&&s.pts.every(okPt)).map(s=>({id:uid(),type:s.type,round:s.round===true&&['pool','pond','bed','hugel','rgarden','zone'].includes(s.type),height:num(s.height,1,300)?s.height:0,pts:s.pts.map(p=>[p[0],p[1]])})),
     spots:o.spots.filter(s=>s&&okPt([s.lat,s.lon])&&Array.isArray(s.plants)&&s.plants.length).map(s=>({id:uid(),lat:s.lat,lon:s.lon,plants:s.plants.map(p=>{p=p||{};return{
@@ -52,6 +52,11 @@ function clean(o){
 const dist=(a,b)=>Math.hypot((a[0]-b[0])*111320,(a[1]-b[1])*111320*Math.cos(a[0]*Math.PI/180));
 const DRY={on:false,limit:10,years:2};
 function dryRules(o){o=o&&typeof o==='object'?o:{};return{on:o.on===true,limit:[7,10,14,21].includes(o.limit)?o.limit:DRY.limit,years:[1,2,3,99].includes(o.years)?o.years:DRY.years,dry:o.dry!==false,frost:o.frost!==false}}
+/* One property to give away. keep says which of the private parts go along. */
+function toShare(D,name,keep){const p=JSON.parse(JSON.stringify(D));p.name=name;p.shared=true;p.hide=false;
+  if(!keep.notes){p.notes=[];p.things.forEach(t=>t.note='')}if(!keep.tasks)p.tasks=[];
+  for(const s of p.spots)for(const x of s.plants){if(!keep.notes){x.notes=[];x.photos.forEach(f=>f.text='');x.harvest.forEach(h=>h.text='')}if(!keep.photos)x.photos=[];if(!keep.harvest)x.harvest=[];if(!keep.tasks)x.tasks=[]}
+  return{app:'plantmap-all',v:2,share:true,now:0,props:[p]}}
 function cleanAll(o){const a=cleanProps(o);a.names=!(o&&o.names===false);a.dry=dryRules(o&&o.dry);const h=o&&o.hold;a.hold=h&&validDay(h.day)&&(h.date===''||validDay(h.date))?{date:h.date,day:h.day}:null;return a}
 const season=(day,lat)=>{const m=+day.slice(5,7);return lat>=0?m>=4&&m<=10:m>=10||m<=4};
 const plusYears=(day,n)=>{const d=parse(day);d.setFullYear(d.getFullYear()+n);return iso(d)};
@@ -136,6 +141,6 @@ function grow(pts,ft){
   let o=push(q);if(!good(o)){const s=q.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),half=a=>{const h=[];for(const p of a){while(h.length>1&&cross(h[h.length-2],h[h.length-1],p)<=0)h.pop();h.push(p)}h.pop();return h};o=push(half(s).concat(half(s.reverse())))}
   return o&&o.map(p=>[la+p[1]/111320,lo+p[0]/k])}
 const reach=pts=>{let r=0;const q=flat(pts);q.forEach((a,i)=>{const b=q[(i+1)%q.length];r+=Math.hypot(a[0]-b[0],a[1]-b[1])});return r};
-const api={cleanPlan,UNITS,EVERY,FROST,qty,total,nextDue,frost,frostSeason,tender,shed,barrel,roofed,smooth,oval,span,dist,cleanAll,dryRules,season,young,dry,inside,grow,reach,square,level,iso,parse,addDays,diff,validDay,sum,sinceSoak,clean,uid,rainPlan};
+const api={toShare,cleanPlan,UNITS,EVERY,FROST,qty,total,nextDue,frost,frostSeason,tender,shed,barrel,roofed,smooth,oval,span,dist,cleanAll,dryRules,season,young,dry,inside,grow,reach,square,level,iso,parse,addDays,diff,validDay,sum,sinceSoak,clean,uid,rainPlan};
 if(typeof module!=='undefined')module.exports=api;else root.Core=api;
 })(this);
