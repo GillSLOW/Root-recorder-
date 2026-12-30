@@ -99,3 +99,5 @@ details{margin:8px 0}summary{min-height:44px;display:flex;align-items:center;tex
 .sws{clear:both;display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:14px 0}.sw{min-height:46px;padding:0;background:var(--c);border:2px solid #cbd3c3;border-radius:12px}.sw:active{background:var(--c)}.sw[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
 h1 .dot{display:inline-block;vertical-align:-1px;margin-right:4px}h1 .dot.vine{margin:0 7px 0 3px}#lsD{margin:2px 0 8px}
 #lsA{width:100%;margin:10px 0 2px;background:#ffe2a8;border-color:#e0b860;color:#4a2f00}#lsA:active{background:#ffd58a}.row span .late,.grp summary .late{display:block}
+#bBare{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);z-index:3;padding:0 18px;opacity:.88;white-space:nowrap}
+.bare header,.bare #bar,.bare #dryB,.bare #banner,.bare #bNorth,.bare #bSun,.bare #bWater,.bare #bHome,.bare #bProp,.bare .leaflet-control-scale{display:none!important}
