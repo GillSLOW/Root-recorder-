@@ -96,3 +96,5 @@ details{margin:8px 0}summary{min-height:44px;display:flex;align-items:center;tex
 /* Sideways on a phone there is no room for a column of round buttons */
 @media (max-height:480px){#bSun{top:10px;right:66px}#bWater{top:10px;right:122px}#bHome{top:10px;right:178px}#banner{padding:4px 12px}}
 #uL{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 monospace;max-height:40vh;overflow:auto;background:#eef1e8;padding:10px;border-radius:8px}
+.sws{clear:both;display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:14px 0}.sw{min-height:46px;padding:0;background:var(--c);border:2px solid #cbd3c3;border-radius:12px}.sw:active{background:var(--c)}.sw[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
+h1 .dot{display:inline-block;vertical-align:-1px;margin-right:4px}h1 .dot.vine{margin:0 7px 0 3px}#lsD{margin:2px 0 8px}

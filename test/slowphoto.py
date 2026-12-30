@@ -72,4 +72,8 @@ with sync_playwright() as p:
     fail['md']=None;g.evaluate("LAY.md.redraw()");g.wait_for_timeout(2500);ok(lay()=='md' and tl('md')>0,'steps aside once the state answers')
     fail['md']='once';tried.clear();g.evaluate("map.panBy([3000,0],{animate:false})");g.wait_for_timeout(1200);n0=len(tried);g.wait_for_timeout(4000);ok(n0>0 and lay()=='md' and tl('md')==g.evaluate("LAY.md.getContainer().querySelectorAll('.leaflet-tile').length"),f'{n0} failed pieces were retried without a word')
     fail['md']='err';g.evaluate("map.panBy([0,4000],{animate:false})");g.wait_for_timeout(9000);ok(lay()=='esri,md','errors get the stand-in too');g.click('#vClean');ok(lay()=='','nothing loads in the clean view');fail['es']='hang';fail['md']=None;g.evaluate("(()=>{D.photo='esri';D.view='photo';slow='';draw();LAY.esri.redraw();toast('')})()");g.wait_for_timeout(6500);ok('Check your signal' in g.inner_text('#toast'),'no signal is explained')
+    fail.clear()
+    for h in held:
+        try:h.abort()
+        except Exception:pass
     print([e for e in errs if '503' not in e and '502' not in e])
