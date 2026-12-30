@@ -25,7 +25,8 @@ public class DryJob extends JobService {
     @Override public boolean onStartJob(final JobParameters p) {
         new Thread(new Runnable() { public void run() {
             boolean retry = false;
-            try { check(); } catch (Exception e) { retry = e instanceof IOException; }
+            LogBook.open(getNoBackupFilesDir());
+            try { check(); LogBook.add("daily check done"); } catch (Exception e) { retry = e instanceof IOException; LogBook.add("daily check stopped: " + e.getClass().getSimpleName()); }
             if (!stopped) jobFinished(p, retry);
         }}).start();
         return true;

@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        startLog();
         if (b != null) { target = b.getString("target"); shot = b.getParcelable("shot"); }
         web = new WebView(this);
         setContentView(web);
@@ -37,10 +38,27 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(Math.min(s.getTextZoom(), 130));
-        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/3.0");
+        s.setUserAgentString(s.getUserAgentString() + " RootRecorder/3.1");
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Native");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage m) {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) LogBook.add("page: " + m.message() + " line " + m.lineNumber());
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
+            /** The part that draws the map can be shut down by the phone, usually for memory. Start it again instead of closing. */
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                boolean crash = true;
+                try { crash = d.didCrash(); } catch (Throwable t) { /* unknown */ }
+                LogBook.add(crash ? "CRASH in the map view" : "The phone closed the map view to free memory");
+                if (crash) LogBook.crashed();
+                ((android.view.ViewGroup) v.getParent()).removeView(v);
+                v.destroy();
+                if (++restarts <= 2) recreate(); else finish();
+                return true;
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 if (!HOST.equals(u.getHost())) return null;
@@ -65,7 +83,54 @@ public class MainActivity extends Activity {
             }
         });
         web.loadUrl("https://" + HOST + "/index.html");
+        watch.postDelayed(late, 15000);
     }
+
+    private static int restarts;
+    private boolean started;
+    private final android.os.Handler watch = new android.os.Handler();
+    /** If the page never reports that it is up, there is no menu to reach the report from, so offer it here. */
+    private final Runnable late = new Runnable() { public void run() {
+        if (started || isFinishing()) return;
+        LogBook.add("PROBLEM: the app did not finish starting");
+        new android.app.AlertDialog.Builder(MainActivity.this).setTitle("Root Recorder did not start properly")
+            .setMessage("Updating \"Android System WebView\" and Chrome in the Play Store often fixes this. You can also send a problem report. It does not include your location, plants or notes.")
+            .setPositiveButton("Send report", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) { send(about() + "\n\n" + LogBook.text(), "Root Recorder problem report"); }})
+            .setNeutralButton("Try again", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) { recreate(); }})
+            .setNegativeButton("Wait", null).show();
+    }};
+
+    private void startLog() {
+        LogBook.open(getNoBackupFilesDir());
+        LogBook.add("---- opened. " + about());
+        final Thread.UncaughtExceptionHandler was = Thread.getDefaultUncaughtExceptionHandler();
+        if (was instanceof Catcher) return;
+        Thread.setDefaultUncaughtExceptionHandler(new Catcher(was));
+    }
+    private static final class Catcher implements Thread.UncaughtExceptionHandler {
+        private final Thread.UncaughtExceptionHandler next;
+        Catcher(Thread.UncaughtExceptionHandler n) { next = n; }
+        @Override public void uncaughtException(Thread t, Throwable e) {
+            try { LogBook.add("CRASH", e); LogBook.crashed(); } finally { if (next != null) next.uncaughtException(t, e); }
+        }
+    }
+    /** App version and the kind of phone. */
+    private String about() {
+        String app = "?", view = "unknown";
+        try { app = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { /* cannot happen */ }
+        try { android.content.pm.PackageInfo p = (android.content.pm.PackageInfo) WebView.class.getMethod("getCurrentWebViewPackage").invoke(null); if (p != null) view = p.packageName + " " + p.versionName; } catch (Throwable e) { /* older phone */ }
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        android.app.ActivityManager.MemoryInfo mem = new android.app.ActivityManager.MemoryInfo();
+        ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mem);
+        return "Root Recorder " + app + ", " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", screen " + Math.round(m.widthPixels / m.density) + " by " + Math.round(m.heightPixels / m.density) + ", text size " + getResources().getConfiguration().fontScale + ", memory " + mem.totalMem / 1048576 + " MB, browser engine " + view;
+    }
+    private void send(String t, String subject) {
+        try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, subject).putExtra(Intent.EXTRA_TEXT, t), "Send")); }
+        catch (Exception e) { LogBook.add("send menu", e); js("onToast", "The send menu could not be opened. Use Copy instead."); }
+    }
+    @Override protected void onResume() { super.onResume(); LogBook.add("on screen"); }
+    @Override protected void onPause() { super.onPause(); LogBook.add("left the screen"); }
+    @Override protected void onDestroy() { watch.removeCallbacks(late); super.onDestroy(); }
 
     private static WebResourceResponse lookup(String address, String type) {
         HttpURLConnection c = null;
@@ -73,7 +138,7 @@ public class MainActivity extends Activity {
             c = (HttpURLConnection) new URL(address).openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(40000);
-            c.setRequestProperty("User-Agent", "RootRecorder/3.0");
+            c.setRequestProperty("User-Agent", "RootRecorder/3.1");
             if (c.getResponseCode() != 200) throw new IOException("status " + c.getResponseCode());
             InputStream in = c.getInputStream();
             try {
@@ -84,6 +149,7 @@ public class MainActivity extends Activity {
                 return new WebResourceResponse(type, null, new ByteArrayInputStream(o.toByteArray()));
             } finally { in.close(); }
         } catch (IOException e) {
+            LogBook.add("lookup failed: " + Uri.parse(address).getHost() + ", " + e.getClass().getSimpleName() + (String.valueOf(e.getMessage()).startsWith("status") ? " " + e.getMessage() : ""));
             return new WebResourceResponse("text/plain", "UTF-8", 502, "Unavailable", null, new ByteArrayInputStream(new byte[0]));
         } finally { if (c != null) c.disconnect(); }
     }
@@ -151,6 +217,7 @@ public class MainActivity extends Activity {
                     try { js("onImport", Backup.read(in, Photos.dir(MainActivity.this))); } finally { in.close(); }
                 }
             } catch (Exception e) {
+                LogBook.add(code == EXPORT ? "saving a file" : "opening a file", e);
                 js("onToast", code == EXPORT ? "The backup was not saved. Try again." : "That file could not be opened.");
             }
         }}).start();
@@ -162,7 +229,7 @@ public class MainActivity extends Activity {
         js("onToast", all.size() > 1 ? "Adding " + all.size() + " photos\u2026" : "Adding the photo\u2026");
         new Thread(new Runnable() { public void run() {
             int bad = 0;
-            for (Uri u : all) try { Photos.wait(MainActivity.this, Photos.add(MainActivity.this, u, who.contains("\"own\"") ? Photos.GROUND : Photos.PLANT).put("target", who)); } catch (Exception e) { bad++; }
+            for (Uri u : all) try { Photos.wait(MainActivity.this, Photos.add(MainActivity.this, u, who.contains("\"own\"") ? Photos.GROUND : Photos.PLANT).put("target", who)); } catch (Exception e) { LogBook.add("adding a photo", e); bad++; }
             js("onPhotos", bad == 0 ? "" : bad == 1 ? "One photo could not be added." : bad + " photos could not be added.");
         }}).start();
     }
@@ -202,10 +269,13 @@ public class MainActivity extends Activity {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/@?api=1&map_action=map&center=" + lat + "%2C" + lon + "&zoom=21&basemap=satellite"))); } catch (ActivityNotFoundException e) { js("onToast", "Google Maps could not be opened."); }
             }});
         }
+        @JavascriptInterface public void log(String t) { LogBook.add(t); }
+        @JavascriptInterface public String logText() { return about() + "\n\n" + LogBook.text(); }
+        /** The page is up. True if the app crashed last time. */
+        @JavascriptInterface public boolean started() { started = true; LogBook.add("started"); return LogBook.wasCrash(); }
         @JavascriptInterface public void shareText(final String t) {
             runOnUiThread(new Runnable() { public void run() {
-                try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Plant list").putExtra(Intent.EXTRA_TEXT, t), "Send plant list")); }
-                catch (Exception e) { js("onToast", "The send menu could not be opened. Use Copy instead."); }
+                send(t, t.startsWith("Root Recorder problem report") ? "Root Recorder problem report" : "Plant list");
             }});
         }
         @JavascriptInterface public void copyText(final String t) {
