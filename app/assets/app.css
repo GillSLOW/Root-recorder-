@@ -101,3 +101,14 @@ h1 .dot{display:inline-block;vertical-align:-1px;margin-right:4px}h1 .dot.vine{m
 #lsA{width:100%;margin:10px 0 2px;background:#ffe2a8;border-color:#e0b860;color:#4a2f00}#lsA:active{background:#ffd58a}.row span .late,.grp summary .late{display:block}
 #bBare{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);z-index:3;padding:0 18px;opacity:.88;white-space:nowrap}
 .bare header,.bare #bar,.bare #dryB,.bare #banner,.bare #bNorth,.bare #bSun,.bare #bWater,.bare #bHome,.bare #bProp,.bare .leaflet-control-scale{display:none!important}
+#logo{display:block;margin:22px auto 4px;width:96px;height:96px;padding:0;border:0;border-radius:50%;background:url(logo.png) center/contain no-repeat;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:transform .15s}#logo:active{background:url(logo.png) center/contain no-repeat;transform:scale(.9)}
+#roots{position:fixed;top:0;left:0;width:100%;height:100%;z-index:20;pointer-events:none}
+#sky{position:absolute;top:0;left:0;width:100%;height:100%;z-index:1;pointer-events:none}
+#wx{position:absolute;top:44px;left:10px;z-index:2;min-height:44px;padding:0 12px 0 7px;border-radius:22px;display:flex;align-items:center;gap:5px;background:var(--paper);font-size:17px;font-variant-numeric:tabular-nums}#wx b{font-weight:500}.bare #wx,.bed #wx,.bare #sky,.bed #sky{display:none}
+#bNorth[hidden]~#wx,#bNorth[hidden]~#sky{display:none!important}
+#wx .ws{animation:wspin 9s linear infinite paused}#wx .wc,#wx .wf,#wx .wm{animation:wsway 2.4s ease-in-out infinite alternate paused}#wx .wd{animation:wfall .9s linear infinite paused}#wx .wd.slow{animation-duration:2s}#wx .wb{animation:wbolt 1.8s linear infinite paused}#wx.play *{animation-play-state:running}
+@keyframes wspin{to{transform:rotate(360deg)}}@keyframes wsway{from{translate:-1.5px 0}to{translate:1.5px 0}}@keyframes wfall{0%{transform:translateY(-3px);opacity:.2}35%{opacity:1}100%{transform:translateY(4px);opacity:.1}}@keyframes wbolt{0%,70%,100%{opacity:1}80%{opacity:.25}}
+#pile{display:block;margin:10px auto 0;padding:0;border:0;background:none;height:80px;overflow:hidden}#pile:active{background:none}#pile svg{display:block}#pile .worm{transform:translateY(72px)}#pile.up .worm{animation:worm 4.2s ease-in-out}#pile.poke svg{animation:poke .25s}
+@keyframes worm{0%,100%{transform:translateY(72px)}14%{transform:translateY(0)}28%{transform:translate(-2px,2px) rotate(-4deg)}42%{transform:translate(3px,0) rotate(5deg)}56%{transform:translate(-2px,2px) rotate(-4deg)}72%{transform:translateY(0)}86%{transform:translateY(72px)}}#pile .worm{transform-origin:80px 80px}@keyframes poke{40%{transform:scale(1.04,.94)}}
+.pin .hat{position:absolute;top:-4px;left:12px;z-index:1}.party{display:flex;gap:10px;align-items:center;background:#fde9f1;border-radius:10px;padding:10px 14px}
+@media (prefers-reduced-motion:reduce){#wx.play *{animation-play-state:paused}}

@@ -34,6 +34,7 @@ def route(r):
     if u.hostname=='127.0.0.1':return r.continue_()
     H={'Access-Control-Allow-Origin':'*'}
     if 'open-meteo' in u.hostname:
+        if 'current' in q:return r.fulfill(status=502,headers={'Access-Control-Allow-Origin':'*'})
         calls.append(r.request.url)
         if fail['rain']:return r.fulfill(status=429,headers=H,json={'error':True})
         if 'archive' in u.hostname:a,z=[dt.date.fromisoformat(q[k][0]) for k in('start_date','end_date')]

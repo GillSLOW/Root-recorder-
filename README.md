@@ -2,7 +2,7 @@
 
 <img src="docs/logo.png" alt="Root Recorder logo" width="240">
 
-An Android app for mapping perennial and permaculture plantings on an overhead photo of your property. Version 3.4.
+An Android app for mapping perennial and permaculture plantings on an overhead photo of your property. Version 3.5.
 
 **[Download the app](https://github.com/GillSLOW/Root-recorder-/raw/main/download/root-recorder.apk)** (Android 8 or newer)
 
@@ -46,7 +46,7 @@ The code still uses the old name `plantmap` in the Android package and in saved 
 ## Outside services
 
 - Aerial photos: Maryland iMAP and Esri World Imagery
-- Rain: [Open-Meteo](https://open-meteo.com), free for non-commercial use
+- Rain and current weather: [Open-Meteo](https://open-meteo.com), free for non-commercial use
 - Address search: Nominatim, from OpenStreetMap
 - Ground heights: USGS 3D Elevation Program
 

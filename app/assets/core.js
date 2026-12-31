@@ -68,7 +68,7 @@ function toShare(D,name,keep){const p=JSON.parse(JSON.stringify(D));p.name=name;
   if(!keep.notes){p.notes=[];p.things.forEach(t=>t.note='')}if(!keep.tasks)p.tasks=[];if(!keep.photos){const own=p.pics.find(x=>'own:'+x.id===p.photo);if(own)p.photo=own.base;p.pics=[]}
   for(const s of p.spots)for(const x of s.plants){if(!keep.notes){x.notes=[];x.photos.forEach(f=>f.text='');x.harvest.forEach(h=>h.text='')}if(!keep.photos)x.photos=[];if(!keep.harvest)x.harvest=[];if(!keep.tasks)x.tasks=[]}
   return{app:'plantmap-all',v:2,share:true,now:0,props:[p]}}
-function cleanAll(o){const a=cleanProps(o);a.names=!(o&&o.names===false);a.colors={};if(o&&o.colors)for(const k of ['canopy','shrub','vine','veg','herb','flower','cover'])if(/^#[0-9a-f]{6}$/i.test(o.colors[k]))a.colors[k]=o.colors[k];a.bedNames=o&&typeof o.bedNames==='boolean'?o.bedNames:a.names;a.dry=dryRules(o&&o.dry);const h=o&&o.hold;a.hold=h&&validDay(h.day)&&(h.date===''||validDay(h.date))?{date:h.date,day:h.day}:null;return a}
+function cleanAll(o){const a=cleanProps(o);a.names=!(o&&o.names===false);a.weather=!(o&&o.weather===false);a.colors={};if(o&&o.colors)for(const k of ['canopy','shrub','vine','veg','herb','flower','cover'])if(/^#[0-9a-f]{6}$/i.test(o.colors[k]))a.colors[k]=o.colors[k];a.bedNames=o&&typeof o.bedNames==='boolean'?o.bedNames:a.names;a.dry=dryRules(o&&o.dry);const h=o&&o.hold;a.hold=h&&validDay(h.day)&&(h.date===''||validDay(h.date))?{date:h.date,day:h.day}:null;return a}
 const season=(day,lat)=>{const m=+day.slice(5,7);return lat>=0?m>=4&&m<=10:m>=10||m<=4};
 const plusYears=(day,n)=>{const d=parse(day);d.setFullYear(d.getFullYear()+n);return iso(d)};
 /* Plants young enough to need watching: when their dry count starts and when watching ends */
