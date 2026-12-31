@@ -15,7 +15,7 @@ Last updated December 31, 2026, at version 3.7.
 ## Never break these
 
 - **Signing key.** `signing.keystore` is not in this repository. Every version must be signed with the same key or phones refuse the update. Its fingerprint starts `505f1004559f9139` and ends `779ab142`. If the file is missing, ask the owner for his copy. Do not let `build.sh` quietly make a new one.
-- **Old name.** The package stays `com.gillslow.plantmap`, and saved data keeps the `plantmap` names. Changing either loses people's maps.
+- **Old name.** The package stays `com.gillslow.plantmap`, and saved data keeps the `plantmap` names. Changing either loses people's maps. The one planned exception is the package name, before going to a store (see the end).
 - **Saved maps.** Anything new that gets saved must be handled in `core.js` (`cleanAll` and friends), or it is dropped the next time the app opens. Older backups must still open.
 
 ## Making a version
@@ -67,8 +67,8 @@ Checked December 30, 2026. Rules change, so check again before starting.
 
 - New apps must target Android 16 (level 36). This one targets 34. `build.sh` uses old tools, so moving to the standard Android build setup is part of the job, as is the app bundle format Play asks for.
 - A new personal developer account must run a closed test with at least 12 people for 14 days in a row before the app can go public.
-- The package name can never change once it is on Play. Decide beforehand whether to keep `com.gillslow.plantmap`; changing it means moving maps across with a backup.
-- Set up Play signing with the existing key, so phones that already have the app can update without losing their map.
+- **Change the package name first.** Decided December 31, 2026: `com.gillslow.plantmap` stays for now, but it must be replaced before anything goes to any app store. It can never change once it is on Play. The new name is not picked yet.
+- Phones will treat the renamed app as a separate one. People move over by saving a backup in the old app and opening it in the new one, so test that before release. Only the package name needs to change; keep the `plantmap` names inside saved data so old backups still open.
 
 **Apple**
 
