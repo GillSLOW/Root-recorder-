@@ -2,7 +2,7 @@
 
 Read this first when picking the project up in a new chat. It holds what the code can't tell you: decisions, rules and what comes next. Update it with every version. This repository is public, so never put addresses, map backups, the signing key or anyone's private details here.
 
-Last updated December 30, 2026, at version 3.7.
+Last updated December 31, 2026, at version 3.7.
 
 ## How we work
 
@@ -67,9 +67,10 @@ Checked December 30, 2026. Rules change, so check again before starting.
 
 - New apps must target Android 16 (level 36). This one targets 34. `build.sh` uses old tools, so moving to the standard Android build setup is part of the job, as is the app bundle format Play asks for.
 - A new personal developer account must run a closed test with at least 12 people for 14 days in a row before the app can go public.
+- The package name can never change once it is on Play. Decide beforehand whether to keep `com.gillslow.plantmap`; changing it means moving maps across with a backup.
 - Set up Play signing with the existing key, so phones that already have the app can update without losing their map.
 
 **Apple**
 
-- Needs an Apple developer account and a new iPhone shell to replace the Java part. Most of `app/assets` should carry over.
+- Needs a new iPhone shell to replace the Java part. Leave the surprises out of the iPhone version. Most of `app/assets` should carry over.
 - The map-turning part, leaflet-rotate, is GPL-3.0, and that license is widely seen as clashing with the App Store's terms. Replace it or get its author's permission first. Without it, the rest of the app would also be free to use a different license.
