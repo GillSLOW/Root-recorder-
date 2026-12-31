@@ -45,7 +45,8 @@ function sky(what,much,w){const c=el('sky'),id=++playing;c.hidden=false;const {x
 
 /* ---------- roots ---------- */
 /* They look for bare ground, so every part of the screen gets eaten, and the last gaps close until it is solid black. */
-function roots(X,Y){const c=el('roots');c.hidden=false;c.style.transition='none';c.style.clipPath='none';c.dataset.dark='0';const {x,w:W,h:H}=surface(c,2),G=12,cw=Math.ceil(W/G),ch=Math.ceil(H/G),bare=new Uint8Array(cw*ch).fill(1),rnd=Math.random,nodes=[],tips=[];let left=cw*ch,on=true,t0=0,was=0,dark=0,turn=0;x.lineCap='round';
+const PACE=.5; /* 1 is the first, faster version */
+function roots(X,Y){const c=el('roots');c.hidden=false;c.style.transition='none';c.style.clipPath='none';c.dataset.dark='0';const {x,w:W,h:H}=surface(c,2),G=12,cw=Math.ceil(W/G),ch=Math.ceil(H/G),bare=new Uint8Array(cw*ch).fill(1),rnd=Math.random,nodes=[],tips=[];let left=cw*ch,owe=0,on=true,t0=0,was=0,dark=0,turn=0;x.lineCap='round';
   const free=(a,b)=>{const i=a/G|0,j=b/G|0;return a>=0&&b>=0&&i<cw&&j<ch&&bare[j*cw+i]===1};
   const eat=(a,b,r)=>{for(let j=Math.max(0,(b-r)/G|0);j<=Math.min(ch-1,(b+r)/G|0);j++)for(let i=Math.max(0,(a-r)/G|0);i<=Math.min(cw-1,(a+r)/G|0);i++)if(bare[j*cw+i]){bare[j*cw+i]=0;left--}};
   const add=(a,b,dir,r)=>tips.push({x:a,y:b,a:dir,r,stuck:0,was:[]});
@@ -58,7 +59,7 @@ function roots(X,Y){const c=el('roots');c.hidden=false;c.style.transition='none'
     if(rnd()<.1){const h=p.a+(rnd()<.5?1:-1)*(.7+rnd()*.7),l=7+rnd()*17;x.strokeStyle='#050302';x.lineWidth=1.1;x.beginPath();x.moveTo(p.x,p.y);x.lineTo(p.x+Math.cos(h)*l,p.y+Math.sin(h)*l);x.stroke()}
     p.stuck=free(p.x,p.y)?0:p.stuck+1;eat(p.x,p.y,p.r*.7);if(++turn%4===0)nodes.push([p.x,p.y]);
     if(tips.length<130&&rnd()<.05+e*.03)add(p.x,p.y,p.a+(rnd()<.5?1:-1)*(.5+rnd()*.7),p.r*.8)};
-  const step=t=>{if(!on)return;if(!t0)t0=was=t;const e=(t-t0)/1000,dt=Math.min(.05,(t-was)/1000);was=t;const go=(190+e*170)*dt,n=Math.max(1,Math.ceil(go/7));
+  const step=t=>{if(!on)return;if(!t0)t0=was=t;const e=(t-t0)/1000*PACE,dt=Math.min(.05,(t-was)/1000)*PACE;was=t;owe+=(190+e*170)*dt;const go=owe<3?0:owe,n=Math.ceil(go/7);if(go)owe=0;
     for(let k=0;k<n;k++)for(let i=tips.length-1;i>=0;i--){const p=tips[i];grow(p,go/n,e);if(p.stuck>14||p.x<-20||p.y<-20||p.x>W+20||p.y>H+20)tips.splice(i,1)}
     for(let want=Math.min(130,8+e*26),k=0;tips.length<want&&left>0&&k<14;k++)sprout(3+e*1.6);
     if(left<cw*ch*.07||e>8){dark+=dt;x.fillStyle='rgba(0,0,0,'+Math.min(1,dark*.5)+')';x.fillRect(0,0,W,H);if(dark>=1.6){x.fillStyle='#000';x.fillRect(0,0,W,H);c.dataset.dark='1';on=false;return}}
