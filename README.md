@@ -50,9 +50,10 @@ The code still uses the old name `plantmap` in the Android package and in saved 
 - Address search: Nominatim, from OpenStreetMap
 - Ground heights: USGS 3D Elevation Program
 
+Decisions, rules and next steps are in [NOTES.md](NOTES.md).
+
 ## Ideas for later
 
-- Load your own picture (drone photo, old aerial, survey) and line it up with the map
 - Place a plant by measuring from two corners of the house
 - Walk the yard: stand at a plant, tap "I am standing here" and name it
 
